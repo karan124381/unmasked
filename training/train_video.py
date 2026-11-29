@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+from collections import defaultdict
 import json
 from pathlib import Path
 
@@ -48,6 +50,20 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Device: {device}")
 
+    metadata_path = cfg.data_dir / 'preprocessing.json'
+    preprocessing = json.loads(metadata_path.read_text()) if metadata_path.exists() else {'type': 'full_frame'}
+    manifest_path = cfg.data_dir / 'manifest.csv'
+    manifest = {}
+    source_splits = {}
+    if manifest_path.exists():
+        with manifest_path.open(newline='') as f:
+            for row in csv.DictReader(f):
+                for source in row['source_ids'].split(';'):
+                    if source_splits.setdefault(source, row['split']) != row['split']:
+                        raise ValueError('Source leakage in manifest')
+                manifest[row['frame']] = row
+    if preprocessing['type'] == 'yunet_aligned_224' and not manifest:
+        raise ValueError('Aligned dataset requires manifest')
     model, eval_transform = build_model()
     train_transform = transforms.Compose([
         transforms.Resize(256),
@@ -63,6 +79,11 @@ def main():
     val_ds = datasets.ImageFolder(cfg.data_dir / "val", transform=eval_transform)
     test_ds = datasets.ImageFolder(cfg.data_dir / "test", transform=eval_transform)
 
+    if manifest:
+        for ds in (train_ds, val_ds, test_ds):
+            for path, _ in ds.samples:
+                if Path(path).relative_to(cfg.data_dir).as_posix() not in manifest:
+                    raise ValueError(f'Untracked frame: {path}')
     if train_ds.class_to_idx != val_ds.class_to_idx or train_ds.class_to_idx != test_ds.class_to_idx:
         raise RuntimeError("train/val/test class folders do not match")
     if "fake" not in train_ds.class_to_idx:
@@ -137,6 +158,7 @@ def main():
             stale_epochs = 0
             torch.save({
                 "model_state_dict": model.state_dict(),
+                "preprocessing": preprocessing,
                 "class_to_idx": train_ds.class_to_idx,
                 "epoch": epoch,
                 "val_metrics": val_metrics,
@@ -151,9 +173,19 @@ def main():
     model.load_state_dict(checkpoint["model_state_dict"])
     test_metrics, y_true, y_pred, y_prob = evaluate(test_loader)
     print("TEST", test_metrics)
+    video_metrics = None
+    if manifest:
+        grouped = defaultdict(list)
+        for (path, _), label, prob in zip(test_ds.samples, y_true, y_prob):
+            row = manifest[Path(path).relative_to(cfg.data_dir).as_posix()]
+            grouped[row["video"]].append((int(label == fake_idx), float(prob)))
+        labels = [v[0][0] for v in grouped.values()]
+        scores = [float(np.mean([p for _, p in v])) for v in grouped.values()]
+        predicted = [p >= .5 for p in scores]
+        video_metrics = {"count": len(labels), "accuracy": accuracy_score(labels, predicted), "f1_macro": f1_score(labels, predicted, average="macro", zero_division=0), "recall_fake": recall_score(labels, predicted, zero_division=0), "roc_auc_fake": roc_auc_score(labels, scores) if len(set(labels)) == 2 else None}
 
     with open(cfg.output_dir / "metrics.json", "w", encoding="utf-8") as f:
-        json.dump({"evaluation_unit": "frame", "positive_class": "fake", "seed": cfg.seed, "history": history, "test": test_metrics, "class_to_idx": train_ds.class_to_idx}, f, indent=2)
+        json.dump({"preprocessing": preprocessing, "video_test": video_metrics, "evaluation_unit": "frame", "positive_class": "fake", "seed": cfg.seed, "history": history, "test": test_metrics, "class_to_idx": train_ds.class_to_idx}, f, indent=2)
 
     report = classification_report(y_true, y_pred, target_names=[k for k, _ in sorted(train_ds.class_to_idx.items(), key=lambda x: x[1])], digits=4)
     (cfg.output_dir / "classification_report.txt").write_text(report, encoding="utf-8")
