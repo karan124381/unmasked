@@ -27,6 +27,8 @@ def args():
     p.add_argument("--epochs", type=int, default=5)
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--lr", type=float, default=1e-4)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--patience", type=int, default=3)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--output-dir", type=Path, default=Path("training/checkpoints"))
     return p.parse_args()
@@ -41,6 +43,8 @@ def build_model():
 
 def main():
     cfg = args()
+    torch.manual_seed(cfg.seed)
+    np.random.seed(cfg.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Device: {device}")
 
@@ -74,7 +78,9 @@ def main():
     criterion = nn.CrossEntropyLoss()
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
 
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", patience=1, factor=0.5)
     best_f1 = -1.0
+    stale_epochs = 0
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
     history = []
 
@@ -100,6 +106,8 @@ def main():
             "precision_fake": precision_score(y_true, y_pred, zero_division=0),
             "recall_fake": recall_score(y_true, y_pred, zero_division=0),
             "f1_fake": f1_score(y_true, y_pred, zero_division=0),
+            "f1_macro": f1_score(ys, preds, average="macro", zero_division=0),
+            "recall_real": recall_score(~y_true, ~y_pred, zero_division=0),
             "roc_auc_fake": roc_auc_score(y_true, probs) if len(set(ys)) == 2 else None,
         }
         return metrics, np.array(ys), np.array(preds), np.array(probs)
@@ -123,8 +131,10 @@ def main():
         history.append(row)
         print(row)
 
-        if val_metrics["f1_fake"] > best_f1:
-            best_f1 = val_metrics["f1_fake"]
+        scheduler.step(val_metrics["f1_macro"])
+        if val_metrics["f1_macro"] > best_f1:
+            best_f1 = val_metrics["f1_macro"]
+            stale_epochs = 0
             torch.save({
                 "model_state_dict": model.state_dict(),
                 "class_to_idx": train_ds.class_to_idx,
@@ -132,13 +142,18 @@ def main():
                 "val_metrics": val_metrics,
             }, cfg.output_dir / "unmaskd_video_best.pt")
 
+        else:
+            stale_epochs += 1
+            if stale_epochs >= cfg.patience:
+                break
+
     checkpoint = torch.load(cfg.output_dir / "unmaskd_video_best.pt", map_location=device)
     model.load_state_dict(checkpoint["model_state_dict"])
     test_metrics, y_true, y_pred, y_prob = evaluate(test_loader)
     print("TEST", test_metrics)
 
     with open(cfg.output_dir / "metrics.json", "w", encoding="utf-8") as f:
-        json.dump({"history": history, "test": test_metrics, "class_to_idx": train_ds.class_to_idx}, f, indent=2)
+        json.dump({"evaluation_unit": "frame", "positive_class": "fake", "seed": cfg.seed, "history": history, "test": test_metrics, "class_to_idx": train_ds.class_to_idx}, f, indent=2)
 
     report = classification_report(y_true, y_pred, target_names=[k for k, _ in sorted(train_ds.class_to_idx.items(), key=lambda x: x[1])], digits=4)
     (cfg.output_dir / "classification_report.txt").write_text(report, encoding="utf-8")
