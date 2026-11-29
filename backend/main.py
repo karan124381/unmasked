@@ -33,7 +33,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 app = FastAPI(title="Unmaskd Detection API", version="0.2.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[origin.strip() for origin in os.getenv("ALLOWED_ORIGINS", "").split(",") if origin.strip()],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -81,7 +81,9 @@ def fake_probability(predictions):
     for item in predictions:
         label = str(item.get("label", "")).lower()
         score = float(item.get("score", 0.0))
-        if any(w in label for w in fake_words):
+        if label in {"not fake", "not_fake", "non-fake", "non_fake"}:
+            real += score; known = True
+        elif any(w in label for w in fake_words):
             fake += score; known = True
         elif any(w in label for w in real_words):
             real += score; known = True
@@ -94,7 +96,7 @@ def fake_probability(predictions):
 def run_ffmpeg_extract_audio(src: str, dst: str):
     result = subprocess.run(
         ["ffmpeg", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", dst],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60,
     )
     if result.returncode != 0:
         logger.error("ffmpeg failed: %s", result.stderr[-500:])
@@ -175,7 +177,9 @@ def analyze_video(path: str):
                     logits = _local_video_model(tensor)
                     probabilities = torch.softmax(logits, dim=1)[0]
                 class_to_idx = _local_video_class_to_idx or {}
-                fake_index = int(class_to_idx.get("fake", 0))
+                if "fake" not in class_to_idx or set(class_to_idx.values()) != {0, 1}:
+                    raise RuntimeError("Invalid checkpoint class mapping")
+                fake_index = int(class_to_idx["fake"])
                 fp = float(probabilities[fake_index].item())
                 preds = [
                     {"label": label, "score": float(probabilities[int(index)].item())}
@@ -258,7 +262,7 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "healthy", "cuda": torch.cuda.is_available(), "audio_model": AUDIO_MODEL, "video_model": VIDEO_MODEL}
+    return {"status": "healthy", "cuda": torch.cuda.is_available(), "audio_model": AUDIO_MODEL, "video_model": "local-efficientnet-b0" if Path(LOCAL_VIDEO_MODEL).is_file() else VIDEO_MODEL}
 
 
 @app.get("/live.html")
