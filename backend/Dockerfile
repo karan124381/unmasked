@@ -6,12 +6,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfile1 libgl1 && rm -rf /var/lib/apt/lists/*
 
+# Mirror the repository layout so main.py's ROOT_DIR (backend/..) resolves to /app.
 WORKDIR /app
-COPY backend/requirements.txt .
-RUN pip install -r requirements.txt
-COPY backend/main.py backend/live.py ./
-COPY index.html live.html privacy.html terms.html favicon.svg /app/
-COPY training/checkpoints /app/training/checkpoints
+COPY backend/requirements.txt ./backend/requirements.txt
+RUN pip install -r backend/requirements.txt
 
+COPY backend/main.py backend/live.py ./backend/
+COPY index.html live.html privacy.html terms.html favicon.svg ./
+COPY static ./static
+COPY training/checkpoints ./training/checkpoints
+
+RUN useradd --create-home --uid 10001 appuser && chown -R appuser /app
+USER appuser
+
+WORKDIR /app/backend
 EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -46,7 +46,8 @@ def main():
 
     model, eval_transform = build_model()
     train_transform = transforms.Compose([
-        transforms.Resize((224, 224)),
+        transforms.Resize(256),
+        transforms.RandomResizedCrop(224, scale=(0.8, 1.0)),
         transforms.RandomHorizontalFlip(),
         transforms.RandomRotation(8),
         transforms.ColorJitter(brightness=0.15, contrast=0.15),
@@ -60,6 +61,9 @@ def main():
 
     if train_ds.class_to_idx != val_ds.class_to_idx or train_ds.class_to_idx != test_ds.class_to_idx:
         raise RuntimeError("train/val/test class folders do not match")
+    if "fake" not in train_ds.class_to_idx:
+        raise RuntimeError(f"Expected a 'fake' class folder, found {sorted(train_ds.class_to_idx)}")
+    fake_idx = train_ds.class_to_idx["fake"]
 
     train_loader = DataLoader(train_ds, batch_size=cfg.batch_size, shuffle=True, num_workers=cfg.workers, pin_memory=True)
     val_loader = DataLoader(val_ds, batch_size=cfg.batch_size, shuffle=False, num_workers=cfg.workers, pin_memory=True)
@@ -83,17 +87,20 @@ def main():
                 x, y = x.to(device), y.to(device)
                 logits = model(x)
                 total_loss += criterion(logits, y).item() * y.size(0)
-                p = torch.softmax(logits, dim=1)[:, 1]
+                p = torch.softmax(logits, dim=1)[:, fake_idx]
                 ys.extend(y.cpu().numpy().tolist())
                 preds.extend(logits.argmax(1).cpu().numpy().tolist())
                 probs.extend(p.cpu().numpy().tolist())
+        # Metrics are reported for the FAKE class (positive class), not the default label 1.
+        y_true = np.array(ys) == fake_idx
+        y_pred = np.array(preds) == fake_idx
         metrics = {
             "loss": total_loss / max(1, len(loader.dataset)),
             "accuracy": accuracy_score(ys, preds),
-            "precision": precision_score(ys, preds, zero_division=0),
-            "recall": recall_score(ys, preds, zero_division=0),
-            "f1": f1_score(ys, preds, zero_division=0),
-            "roc_auc": roc_auc_score(ys, probs) if len(set(ys)) == 2 else None,
+            "precision_fake": precision_score(y_true, y_pred, zero_division=0),
+            "recall_fake": recall_score(y_true, y_pred, zero_division=0),
+            "f1_fake": f1_score(y_true, y_pred, zero_division=0),
+            "roc_auc_fake": roc_auc_score(y_true, probs) if len(set(ys)) == 2 else None,
         }
         return metrics, np.array(ys), np.array(preds), np.array(probs)
 
@@ -116,8 +123,8 @@ def main():
         history.append(row)
         print(row)
 
-        if val_metrics["f1"] > best_f1:
-            best_f1 = val_metrics["f1"]
+        if val_metrics["f1_fake"] > best_f1:
+            best_f1 = val_metrics["f1_fake"]
             torch.save({
                 "model_state_dict": model.state_dict(),
                 "class_to_idx": train_ds.class_to_idx,

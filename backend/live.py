@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import tempfile
 from collections import deque
@@ -13,23 +14,29 @@ from main import analyze_video
 # Client sends JSON metadata followed by binary WebM chunks.
 # Each binary chunk is treated as a short rolling observation window.
 
-LIVE_MAX_MB = int(os.getenv("LIVE_MAX_MB", "12"))
+logger = logging.getLogger("unmaskd.live")
+
+LIVE_MAX_MB = int(os.getenv("LIVE_MAX_MB", "12"))  # limit per window, not per session
 
 
 async def live_socket(websocket: WebSocket):
     await websocket.accept()
-    total_bytes = 0
     rolling_scores = deque(maxlen=8)
     rolling_confidence = deque(maxlen=8)
     window_count = 0
     try:
         while True:
             message = await websocket.receive()
+            if message.get("type") == "websocket.disconnect":
+                break
             if message.get("text") is not None:
                 try:
                     payload = json.loads(message["text"])
                 except json.JSONDecodeError:
                     await websocket.send_json({"type": "error", "message": "Invalid JSON"})
+                    continue
+                if not isinstance(payload, dict):
+                    await websocket.send_json({"type": "error", "message": "Expected a JSON object"})
                     continue
                 if payload.get("type") == "stop":
                     await websocket.send_json({"type": "stopped"})
@@ -40,10 +47,9 @@ async def live_socket(websocket: WebSocket):
             chunk = message.get("bytes")
             if not chunk:
                 continue
-            total_bytes += len(chunk)
-            if total_bytes > LIVE_MAX_MB * 1024 * 1024:
-                await websocket.send_json({"type": "error", "message": "Live session size limit exceeded"})
-                break
+            if len(chunk) > LIVE_MAX_MB * 1024 * 1024:
+                await websocket.send_json({"type": "error", "message": f"Window exceeds {LIVE_MAX_MB} MB limit"})
+                continue
 
             with tempfile.NamedTemporaryFile(suffix=".webm", delete=False) as tmp:
                 tmp.write(chunk)
@@ -85,8 +91,11 @@ async def live_socket(websocket: WebSocket):
                     "rolling_windows": len(rolling_scores),
                     "note": "Realtime estimate based on rolling video windows. Not proof of authenticity.",
                 })
-            except Exception as exc:
-                await websocket.send_json({"type": "error", "message": str(exc)})
+            except WebSocketDisconnect:
+                raise
+            except Exception:
+                logger.exception("Live window analysis failed")
+                await websocket.send_json({"type": "error", "message": "Window analysis failed"})
             finally:
                 Path(path).unlink(missing_ok=True)
     except WebSocketDisconnect:

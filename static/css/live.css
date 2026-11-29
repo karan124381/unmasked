@@ -1,0 +1,27 @@
+/* Live analysis page. Shared tokens and header/footer come from theme.css. */
+.shell { max-width: 1180px; margin: 0 auto; padding: 32px; }
+.heading { display: flex; justify-content: space-between; gap: 20px; align-items: end; margin-bottom: 20px; }
+.heading h1 { margin: 5px 0 4px; font-size: 32px; }
+.heading p { margin: 0; color: var(--muted); font-size: 13px; }
+.controls { display: flex; gap: 8px; margin: 18px 0; }
+.grid { display: grid; grid-template-columns: 1.45fr .55fr; gap: 12px; }
+.video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius);
+  background: #08090d;
+  object-fit: contain;
+}
+.status { margin-top: 10px; color: var(--muted); font-size: 13px; }
+.verdict { margin: 9px 0 3px; font-size: 30px; }
+.small { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.meter { height: 8px; margin-top: 14px; border-radius: 4px; background: #242936; overflow: hidden; }
+.meter i { display: block; width: 0; height: 100%; background: var(--blue); }
+
+@media (max-width: 800px) {
+  .shell { padding: 18px; }
+  .heading { align-items: start; }
+  .heading .btn { display: none; }
+  .grid { grid-template-columns: 1fr; }
+  .controls { flex-wrap: wrap; }
+}

@@ -1,0 +1,180 @@
+/* UNMASKD shared design tokens and components. */
+:root {
+  --bg: #0b0d12;
+  --surface: #11141b;
+  --surface-2: #161922;
+  --border: #262b36;
+  --border-strong: #3a4050;
+  --text: #f2f4f8;
+  --muted: #9ca3b2;
+  --blue: #4f7cff;
+  --blue-hover: #5b86ff;
+  --blue-light: #91aaff;
+  --green: #63c6a4;
+  --amber: #d5a35a;
+  --red: #df7582;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 10px;
+  --space-1: 8px;
+  --space-2: 12px;
+  --space-3: 20px;
+  --space-4: 32px;
+  --font: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: auto; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--text);
+  background: var(--bg);
+  line-height: 1.5;
+}
+button, input { font: inherit; }
+button, a { cursor: pointer; }
+a { color: inherit; }
+[hidden] { display: none !important; }
+
+.kicker {
+  color: var(--blue-light);
+  text-transform: uppercase;
+  letter-spacing: .13em;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  padding: var(--space-3);
+}
+
+.btn {
+  min-height: 42px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 650;
+  font-size: 14px;
+}
+.btn:hover { border-color: #4c5567; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.primary { border-color: var(--blue); background: var(--blue); }
+.btn.primary:hover { background: var(--blue-hover); }
+.btn i { width: 17px; }
+
+.icon-tile {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--blue-light);
+  background: var(--surface-2);
+}
+.icon-tile i { width: 19px; }
+
+.metric {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-2);
+}
+.metric span { display: block; color: var(--muted); font-size: 11px; }
+.metric strong { display: block; margin-top: 4px; font-size: 18px; }
+
+.toast {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 30;
+  width: min(360px, calc(100% - 44px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 13px 15px;
+  display: none;
+}
+.toast.show { display: block; }
+.toast strong { display: block; }
+.toast span { color: var(--muted); font-size: 12px; }
+
+.history-table { width: 100%; border-collapse: collapse; }
+.history-table th {
+  text-align: left;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.history-table td {
+  padding: 14px 12px;
+  border-bottom: 1px solid #20242d;
+  font-size: 13px;
+}
+.empty-state { text-align: center; padding: 70px 20px; color: var(--muted); }
+
+.app-header {
+  height: 68px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(11, 13, 18, .96);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-weight: 750;
+  letter-spacing: .03em;
+  text-decoration: none;
+  border: 0;
+  background: none;
+}
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #3a4354;
+  border-radius: 7px;
+  color: var(--blue-light);
+  background: #171b24;
+}
+.brand-mark i { width: 18px; }
+
+.app-footer {
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 28px 32px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.app-footer a { margin-left: 16px; text-decoration: none; }
+.app-footer a:hover { color: var(--text); }
+
+@media (max-width: 900px) {
+  .app-header { padding: 0 18px; }
+}
+@media (max-width: 560px) {
+  .app-footer { flex-direction: column; }
+  .app-footer a { margin: 0 16px 0 0; }
+}

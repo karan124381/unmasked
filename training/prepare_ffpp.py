@@ -29,7 +29,11 @@ def videos(root: Path, relative: str):
 def group_key(path: Path, fake: bool) -> str:
     # FF++ fake filenames are generally target_source.mp4. Keep all manipulations
     # associated with the same target/source group in one split.
+    # Live-augmented copies (<stem>_live_<j>_<mode>) share the original stem and must
+    # stay in the same split as their source video.
     stem = path.stem
+    if "_live_" in stem:
+        stem = stem.split("_live_")[0]
     return stem.split("_")[0] if fake and "_" in stem else stem
 
 

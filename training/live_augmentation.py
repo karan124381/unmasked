@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import random
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -41,10 +42,16 @@ def main():
     p.add_argument("--copies", type=int, default=2)
     args = p.parse_args()
 
+    if not shutil.which("ffmpeg"):
+        raise SystemExit("ffmpeg was not found on PATH")
+
     modes = ["normal", "noisy", "blur"]
-    videos = list(args.input.rglob("*.mp4"))
+    output = args.output.resolve()
+    # Skip prior outputs so re-running or pointing --input at --output cannot recurse.
+    videos = [v for v in args.input.rglob("*.mp4") if output not in v.resolve().parents]
     if not videos:
         raise SystemExit("No .mp4 files found")
+    failures = 0
     for i, src in enumerate(videos):
         label = src.parent.name
         for j in range(args.copies):
@@ -52,9 +59,10 @@ def main():
             dst = args.output / label / f"{src.stem}_live_{j}_{mode}.mp4"
             try:
                 run(src, dst, mode, seed=i * 100 + j)
-            except subprocess.CalledProcessError:
-                print(f"failed: {src}")
-    print(f"Created live-style variants under {args.output}")
+            except subprocess.CalledProcessError as exc:
+                failures += 1
+                print(f"failed (ffmpeg exit {exc.returncode}): {src}")
+    print(f"Created live-style variants under {args.output} ({failures} failures)")
 
 
 if __name__ == "__main__":

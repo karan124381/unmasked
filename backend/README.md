@@ -14,10 +14,14 @@ The API exposes `POST /analyze` and `GET /health`.
 
 ## Docker
 
+Build from the repository root, because the image needs the frontend pages and checkpoints:
+
 ```bash
-docker build -t unmaskd-api .
+docker build -f backend/Dockerfile -t unmaskd-api .
 docker run -p 8000:8000 unmaskd-api
 ```
+
+The API exposes `POST /analyze`, `GET /health`, and the WebSocket `/live`.
 
 ## Important
 

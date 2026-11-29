@@ -1,6 +1,9 @@
+import asyncio
+import logging
 import os
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -10,6 +13,7 @@ import numpy as np
 import torch
 from fastapi import FastAPI, File, UploadFile, HTTPException, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from fastapi.responses import FileResponse
 from torchvision import models, transforms
@@ -19,9 +23,12 @@ try:
 except ImportError:
     pipeline = None
 
+logger = logging.getLogger("unmaskd")
+
 AUDIO_MODEL = os.getenv("AUDIO_MODEL", "Hemgg/Deepfake-audio-detection")
 VIDEO_MODEL = os.getenv("VIDEO_MODEL", "Hemg/Deepfake-Detection")
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
+ROOT_DIR = Path(__file__).resolve().parent.parent
 
 app = FastAPI(title="Unmaskd Detection API", version="0.2.0")
 app.add_middleware(
@@ -31,7 +38,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.mount("/static", StaticFiles(directory=str(ROOT_DIR / "static")), name="static")
 
+_load_lock = threading.Lock()
 _audio_pipe = None
 _video_pipe = None
 _local_video_model = None
@@ -40,26 +49,28 @@ _local_video_class_to_idx = None
 
 LOCAL_VIDEO_MODEL = os.getenv(
     "LOCAL_VIDEO_MODEL",
-    str(Path(__file__).resolve().parent.parent / "training" / "checkpoints" / "unmaskd_video_best.pt"),
+    str(ROOT_DIR / "training" / "checkpoints" / "unmaskd_video_best.pt"),
 )
 
 
 def get_audio_pipe():
     global _audio_pipe
-    if _audio_pipe is None:
-        if pipeline is None:
-            raise RuntimeError("Transformers is not installed")
-        _audio_pipe = pipeline("audio-classification", model=AUDIO_MODEL, device=0 if torch.cuda.is_available() else -1)
-    return _audio_pipe
+    with _load_lock:
+        if _audio_pipe is None:
+            if pipeline is None:
+                raise RuntimeError("Transformers is not installed")
+            _audio_pipe = pipeline("audio-classification", model=AUDIO_MODEL, device=0 if torch.cuda.is_available() else -1)
+        return _audio_pipe
 
 
 def get_video_pipe():
     global _video_pipe
-    if _video_pipe is None:
-        if pipeline is None:
-            raise RuntimeError("Transformers is not installed")
-        _video_pipe = pipeline("image-classification", model=VIDEO_MODEL, device=0 if torch.cuda.is_available() else -1)
-    return _video_pipe
+    with _load_lock:
+        if _video_pipe is None:
+            if pipeline is None:
+                raise RuntimeError("Transformers is not installed")
+            _video_pipe = pipeline("image-classification", model=VIDEO_MODEL, device=0 if torch.cuda.is_available() else -1)
+        return _video_pipe
 
 
 def fake_probability(predictions):
@@ -86,6 +97,7 @@ def run_ffmpeg_extract_audio(src: str, dst: str):
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     if result.returncode != 0:
+        logger.error("ffmpeg failed: %s", result.stderr[-500:])
         raise RuntimeError("ffmpeg could not extract an audio track")
 
 
@@ -110,67 +122,70 @@ def analyze_audio(path: str):
         if fp is not None:
             scores.append(fp)
     confidence = model_confidence(scores)
+    analyzed_seconds = min(len(y), 30 * chunk_len) / sr
     return {"available": True, "fake_probability": round(float(np.mean(scores)), 4) if scores else None,
-            "duration": round(len(y) / sr, 2), "chunks": details, "model": AUDIO_MODEL,
-            "confidence": confidence}
+            "duration": round(len(y) / sr, 2), "analyzed_duration": round(analyzed_seconds, 2),
+            "truncated": len(y) > 30 * chunk_len,
+            "chunks": details, "model": AUDIO_MODEL, "confidence": confidence}
 
 
 def analyze_video(path: str):
     global _local_video_model, _local_video_transform, _local_video_class_to_idx
     checkpoint_path = Path(LOCAL_VIDEO_MODEL)
     if checkpoint_path.exists():
-        if _local_video_model is None:
-            model = models.efficientnet_b0(weights=None)
-            model.classifier[1] = torch.nn.Linear(model.classifier[1].in_features, 2)
-            checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
-            model.load_state_dict(checkpoint["model_state_dict"])
-            model.eval()
-            weights = models.EfficientNet_B0_Weights.DEFAULT
-            _local_video_transform = weights.transforms()
-            _local_video_model = model
-            _local_video_class_to_idx = checkpoint["class_to_idx"]
+        with _load_lock:
+            if _local_video_model is None:
+                model = models.efficientnet_b0(weights=None)
+                model.classifier[1] = torch.nn.Linear(model.classifier[1].in_features, 2)
+                checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+                model.load_state_dict(checkpoint["model_state_dict"])
+                model.eval()
+                weights = models.EfficientNet_B0_Weights.DEFAULT
+                _local_video_transform = weights.transforms()
+                _local_video_class_to_idx = checkpoint["class_to_idx"]
+                _local_video_model = model
         pipe = None
     else:
         pipe = get_video_pipe()
-        _local_video_model = None
-        _local_video_transform = None
 
     cap = cv2.VideoCapture(path)
-    if not cap.isOpened():
-        raise ValueError("Video could not be opened")
-    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
-    frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    duration = frame_count / fps if frame_count else 0.0
-    target = min(16, max(4, int(duration) + 1))
-    indices = np.linspace(0, max(frame_count - 1, 0), target, dtype=int)
-    scores, details = [], []
-    for idx in sorted(set(indices.tolist())):
-        cap.set(cv2.CAP_PROP_POS_FRAMES, int(idx))
-        ok, frame = cap.read()
-        if not ok:
-            continue
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        if pipe is not None:
-            preds = pipe(Image.fromarray(rgb), top_k=None)
-            fp = fake_probability(preds)
-            details.append({"timestamp": round(idx / fps, 2), "predictions": preds})
-        else:
-            pil_image = Image.fromarray(rgb)
-            tensor = _local_video_transform(pil_image).unsqueeze(0)
-            with torch.no_grad():
-                logits = _local_video_model(tensor)
-                probabilities = torch.softmax(logits, dim=1)[0]
-            class_to_idx = _local_video_class_to_idx or {}
-            fake_index = int(class_to_idx.get("fake", 0))
-            fp = float(probabilities[fake_index].item())
-            preds = [
-                {"label": label, "score": float(probabilities[int(index)].item())}
-                for label, index in sorted(class_to_idx.items(), key=lambda item: item[1])
-            ]
-            details.append({"timestamp": round(idx / fps, 2), "predictions": preds})
-        if fp is not None:
-            scores.append(fp)
-    cap.release()
+    try:
+        if not cap.isOpened():
+            raise ValueError("Video could not be opened")
+        fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+        frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        duration = frame_count / fps if frame_count else 0.0
+        target = min(16, max(4, int(duration) + 1))
+        indices = np.linspace(0, max(frame_count - 1, 0), target, dtype=int)
+        scores, details = [], []
+        for idx in sorted(set(indices.tolist())):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(idx))
+            ok, frame = cap.read()
+            if not ok:
+                continue
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            if pipe is not None:
+                preds = pipe(Image.fromarray(rgb), top_k=None)
+                fp = fake_probability(preds)
+                details.append({"timestamp": round(idx / fps, 2), "predictions": preds})
+            else:
+                pil_image = Image.fromarray(rgb)
+                tensor = _local_video_transform(pil_image).unsqueeze(0)
+                with torch.no_grad():
+                    logits = _local_video_model(tensor)
+                    probabilities = torch.softmax(logits, dim=1)[0]
+                class_to_idx = _local_video_class_to_idx or {}
+                fake_index = int(class_to_idx.get("fake", 0))
+                fp = float(probabilities[fake_index].item())
+                preds = [
+                    {"label": label, "score": float(probabilities[int(index)].item())}
+                    for label, index in sorted(class_to_idx.items(), key=lambda item: item[1])
+                ]
+                details.append({"timestamp": round(idx / fps, 2), "predictions": preds})
+            if fp is not None:
+                scores.append(fp)
+    finally:
+        cap.release()
     confidence = model_confidence(scores)
     return {"available": True, "fake_probability": round(float(np.mean(scores)), 4) if scores else None,
             "duration": round(duration, 2), "frames_analyzed": len(details), "frames": details,
@@ -235,7 +250,7 @@ def model_confidence(scores):
 
 @app.get("/")
 def root():
-    frontend = Path(__file__).resolve().parent.parent / "index.html"
+    frontend = ROOT_DIR / "index.html"
     if frontend.exists():
         return FileResponse(frontend)
     return {"service": "Unmaskd Detection API", "status": "ok", "live_ws": "/live"}
@@ -248,7 +263,7 @@ def health():
 
 @app.get("/live.html")
 def live_page():
-    frontend = Path(__file__).resolve().parent.parent / "live.html"
+    frontend = ROOT_DIR / "live.html"
     if frontend.exists():
         return FileResponse(frontend)
     raise HTTPException(404, "Live page not found")
@@ -256,7 +271,7 @@ def live_page():
 
 @app.get("/privacy.html")
 def privacy_page():
-    frontend = Path(__file__).resolve().parent.parent / "privacy.html"
+    frontend = ROOT_DIR / "privacy.html"
     if frontend.exists():
         return FileResponse(frontend)
     raise HTTPException(404, "Privacy policy not found")
@@ -264,7 +279,7 @@ def privacy_page():
 
 @app.get("/terms.html")
 def terms_page():
-    frontend = Path(__file__).resolve().parent.parent / "terms.html"
+    frontend = ROOT_DIR / "terms.html"
     if frontend.exists():
         return FileResponse(frontend)
     raise HTTPException(404, "Terms and conditions not found")
@@ -272,10 +287,32 @@ def terms_page():
 
 @app.get("/favicon.svg")
 def favicon():
-    frontend = Path(__file__).resolve().parent.parent / "favicon.svg"
+    frontend = ROOT_DIR / "favicon.svg"
     if frontend.exists():
         return FileResponse(frontend, media_type="image/svg+xml")
     raise HTTPException(404, "Favicon not found")
+
+
+def _run_media_analysis(src: str, td: str, is_video: bool):
+    """Blocking inference. Executed in a worker thread so the event loop stays responsive."""
+    video_result = audio_result = None
+    errors = []
+    try:
+        if is_video:
+            video_result = analyze_video(src)
+            audio_path = os.path.join(td, "audio.wav")
+            try:
+                run_ffmpeg_extract_audio(src, audio_path)
+                audio_result = analyze_audio(audio_path)
+            except Exception:
+                logger.exception("Audio analysis failed")
+                errors.append("Audio analysis unavailable for this file.")
+        else:
+            audio_result = analyze_audio(src)
+    except Exception:
+        logger.exception("Media analysis failed")
+        errors.append("Analysis failed. Check that the file is a valid, decodable media file.")
+    return video_result, audio_result, errors
 
 
 @app.post("/analyze")
@@ -296,46 +333,33 @@ async def analyze(file: UploadFile = File(...)):
                     raise HTTPException(413, f"File exceeds {MAX_MB} MB limit")
                 out.write(chunk)
         is_video = suffix in {".mp4", ".mov", ".webm", ".avi", ".mkv"}
-        video_result = audio_result = None
-        errors = []
-        try:
-            if is_video:
-                video_result = analyze_video(src)
-                audio_path = os.path.join(td, "audio.wav")
-                try:
-                    run_ffmpeg_extract_audio(src, audio_path)
-                    audio_result = analyze_audio(audio_path)
-                except Exception as exc:
-                    errors.append(f"Audio analysis unavailable: {exc}")
-            else:
-                audio_result = analyze_audio(src)
-        except Exception as exc:
-            errors.append(f"Analysis failed: {exc}")
-        overall = _combine(video_result, audio_result)
-        confidences = []
-        if video_result and video_result.get("confidence"):
-            confidences.append(video_result["confidence"]["score"])
-        if audio_result and audio_result.get("confidence"):
-            confidences.append(audio_result["confidence"]["score"])
-        overall_confidence = None
-        if confidences:
-            confidence_score = round(float(np.mean(confidences)), 1)
-            if confidence_score >= 75:
-                confidence_label = "high"
-            elif confidence_score >= 45:
-                confidence_label = "moderate"
-            else:
-                confidence_label = "low"
-            overall_confidence = {
-                "score": confidence_score,
-                "label": confidence_label,
-                "method": "Frame and chunk agreement with probability margin",
-            }
-        return {"filename": filename, "verdict": classify(overall),
-                "fake_probability": round(overall, 4) if overall is not None else None,
-                "confidence": overall_confidence,
-                "audio": audio_result, "video": video_result, "errors": errors,
-                "note": "Research prototype. Model performance can vary across codecs, languages, generators and real-world media."}
+        video_result, audio_result, errors = await asyncio.to_thread(_run_media_analysis, src, td, is_video)
+
+    overall = _combine(video_result, audio_result)
+    confidences = []
+    if video_result and video_result.get("confidence"):
+        confidences.append(video_result["confidence"]["score"])
+    if audio_result and audio_result.get("confidence"):
+        confidences.append(audio_result["confidence"]["score"])
+    overall_confidence = None
+    if confidences:
+        confidence_score = round(float(np.mean(confidences)), 1)
+        if confidence_score >= 75:
+            confidence_label = "high"
+        elif confidence_score >= 45:
+            confidence_label = "moderate"
+        else:
+            confidence_label = "low"
+        overall_confidence = {
+            "score": confidence_score,
+            "label": confidence_label,
+            "method": "Frame and chunk agreement with probability margin",
+        }
+    return {"filename": filename, "verdict": classify(overall),
+            "fake_probability": round(overall, 4) if overall is not None else None,
+            "confidence": overall_confidence,
+            "audio": audio_result, "video": video_result, "errors": errors,
+            "note": "Research prototype. Model performance can vary across codecs, languages, generators and real-world media."}
 
 
 @app.websocket("/live")

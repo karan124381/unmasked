@@ -11,3 +11,6 @@ __pycache__/
 .kaggle/
 kaggle.json
 .env
+# Model checkpoints are distributed as release artifacts, not git history
+*.pt
+

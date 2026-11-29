@@ -65,8 +65,13 @@ def main():
     real = real[: args.max_per_class]
     fake = fake[: args.max_per_class]
 
-    real_by_split = {"train": real[: -120], "val": real[-120:-60], "test": real[-60:]}
-    fake_by_split = {"train": fake[: -120], "val": fake[-120:-60], "test": fake[-60:]}
+    if len(real) < 180 or len(fake) < 180:
+        raise SystemExit(
+            f"Need at least 180 videos per class for a 120/60 val/test split; found real={len(real)}, fake={len(fake)}"
+        )
+
+    real_by_split = {"train": real[:-120], "val": real[-120:-60], "test": real[-60:]}
+    fake_by_split = {"train": fake[:-120], "val": fake[-120:-60], "test": fake[-60:]}
 
     for split in ("train", "val", "test"):
         counts = {"real": 0, "fake": 0}
