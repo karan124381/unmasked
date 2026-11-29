@@ -4,14 +4,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfile1 libgl1 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfile1 libgl1 curl && rm -rf /var/lib/apt/lists/*
+
+# Download YuNet model
+RUN curl -fL https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx -o /app/backend/yunet.onnx
 
 # Mirror the repository layout so main.py's ROOT_DIR (backend/..) resolves to /app.
 WORKDIR /app
 COPY backend/requirements.txt ./backend/requirements.txt
 RUN pip install -r backend/requirements.txt
 
-COPY backend/main.py backend/live.py ./backend/
+COPY backend/main.py backend/live.py backend/face_detection.py ./backend/
 COPY index.html live.html privacy.html terms.html favicon.svg ./
 COPY static ./static
 COPY training/checkpoints ./training/checkpoints

@@ -1,16 +1,14 @@
 # Unmaskd Model Training
 
-This folder contains the reproducible training pipeline for the Unmaskd video detector.
+Reproducible training pipeline for the Unmaskd video detector.
 
 ## Dataset
 
-The recommended primary dataset is **FaceForensics++ (FF++)**. The official GitHub repository is:
+Primary dataset: **FaceForensics++ (FF++)**, c23 compression. Official access:
+<https://github.com/ondyari/FaceForensics>. The media is not in that repository and
+must not be scraped or redistributed.
 
-https://github.com/ondyari/FaceForensics
-
-The full FF++ media is **not stored in that GitHub repository**. The official project requires an access request and then provides a download script. Do not scrape or redistribute the dataset.
-
-Use the C23 videos for the first Unmaskd experiment:
+Expected layout:
 
 ```text
 FF_Dataset/
@@ -21,27 +19,59 @@ FF_Dataset/
 └── manipulated_sequences/NeuralTextures/c23/videos/
 ```
 
-## 1. Prepare frames
+## 1. Prepare aligned frames
 
 ```bash
-python training/prepare_ffpp.py --dataset-root /path/to/FF_Dataset --output-dir training/data --frames-per-video 8
+curl -fL https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx -o yunet.onnx
+
+python training/prepare_ffpp.py \
+  --dataset-root /path/to/FF_Dataset \
+  --output-dir training/data \
+  --face-model yunet.onnx \
+  --frames-per-video 8
 ```
 
-The script creates video-level train/validation/test splits before extracting frames, which helps prevent frames from the same source video leaking across splits.
+The script:
+
+- groups videos by **connected components of source IDs** so both endpoints of a
+  `target_source` pair and all manipulations stay in one split;
+- refuses to write into an existing output directory (avoids stale-split contamination);
+- detects the largest face per sampled frame with YuNet, aligns it to 224×224 using
+  five landmarks, and discards frames without a detectable face;
+- writes `manifest.csv` (split, label, video, source_ids, frame) and
+  `preprocessing.json` (type, seed, model hash).
 
 ## 2. Train
 
 ```bash
 pip install -r training/requirements.txt
-python training/train_video.py --data-dir training/data --epochs 5 --batch-size 32
+python training/train_video.py --data-dir training/data --epochs 15 --patience 3
 ```
 
-The best checkpoint is written to `training/checkpoints/`.
+Training uses mixed precision, `ReduceLROnPlateau`, early stopping on macro F1, and a
+fixed seed. The manifest is re-validated for source leakage before the first batch.
 
 ## 3. Evaluate
 
-The training script reports accuracy, precision, recall, F1 and ROC-AUC and writes a classification report plus confusion matrix.
+The script writes:
+
+- `metrics.json` — history, frame-level test metrics, video-level metrics, class map;
+- `classification_report.txt` — per-class precision/recall/F1;
+- `confusion_matrix.png`;
+- `unmaskd_video_best.pt` — best checkpoint by validation macro F1.
+
+Reported metrics are for the **fake** class (`*_fake`) plus macro F1. Video-level
+metrics aggregate frame probabilities per source video.
+
+## Colab
+
+`Unmaskd_Aligned_Colab.ipynb` runs the full flow on a GPU runtime and exports
+artifacts to Google Drive. It requires GPU selection and FF++ access, and it does not
+deploy a checkpoint.
 
 ## Important
 
-This is a research baseline, not a production-grade detector. A frame classifier can learn compression and dataset-specific artifacts. For a stronger Unmaskd model, the next stage should add temporal modeling and cross-dataset testing on an unseen dataset such as Celeb-DF or DFDC.
+This is a research baseline, not a production detector. A frame classifier can learn
+compression and dataset-specific artifacts. Validate on an unseen dataset (Celeb-DF,
+DFDC) before making performance claims, and never report metrics that were not
+actually measured.

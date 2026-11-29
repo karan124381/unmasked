@@ -14,3 +14,7 @@ kaggle.json
 # Model checkpoints are distributed as release artifacts, not git history
 *.pt
 
+
+# Model binaries (downloaded at runtime / build time)
+*.onnx
+backend/yunet.onnx

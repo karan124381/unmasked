@@ -1,36 +1,100 @@
 import asyncio
+import json
 import logging
 import os
+import re
 import subprocess
 import tempfile
 import threading
+import time
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Optional, List
 
 import cv2
 import librosa
 import numpy as np
 import torch
-from fastapi import FastAPI, File, UploadFile, HTTPException, WebSocket
+from fastapi import FastAPI, File, UploadFile, HTTPException, WebSocket, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
-from fastapi.responses import FileResponse
 from torchvision import models, transforms
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 
 try:
     from transformers import pipeline
 except ImportError:
     pipeline = None
 
+from face_detection import get_face_detector, aligned_face, download_yunet_model, validate_model_exists
+
 logger = logging.getLogger("unmaskd")
+
+# Configure structured JSON logging
+class JSONFormatter(logging.Formatter):
+    def format(self, record):
+        log_data = {
+            "timestamp": self.formatTime(record),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if hasattr(record, 'request_id'):
+            log_data["request_id"] = record.request_id
+        if hasattr(record, 'client_ip'):
+            log_data["client_ip"] = record.client_ip
+        if record.exc_info:
+            log_data["exception"] = self.formatException(record.exc_info)
+        return json.dumps(log_data)
+
+# Setup logging
+log_level = os.getenv("LOG_LEVEL", "INFO").upper()
+handler = logging.StreamHandler()
+handler.setFormatter(JSONFormatter())
+logging.basicConfig(level=log_level, handlers=[handler])
+
+# Rate limiter
+limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
 
 AUDIO_MODEL = os.getenv("AUDIO_MODEL", "Hemgg/Deepfake-audio-detection")
 VIDEO_MODEL = os.getenv("VIDEO_MODEL", "Hemg/Deepfake-Detection")
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
-app = FastAPI(title="Unmaskd Detection API", version="0.2.0")
+# Face detection model
+YUNET_MODEL_PATH = Path(os.getenv("YUNET_MODEL", str(ROOT_DIR / "backend" / "yunet.onnx")))
+
+# Concurrency control
+MAX_CONCURRENT_INFERENCE = int(os.getenv("MAX_CONCURRENT_INFERENCE", "2"))
+inference_semaphore = asyncio.Semaphore(MAX_CONCURRENT_INFERENCE)
+
+# Request ID middleware
+request_id_counter = 0
+request_id_lock = threading.Lock()
+
+def get_request_id():
+    global request_id_counter
+    with request_id_lock:
+        request_id_counter += 1
+        return f"req_{request_id_counter}_{int(time.time() * 1000)}"
+
+# Initialize face detector on startup (lazy loaded via get_face_detector)
+_face_detector = None
+
+def get_face_detector_instance():
+    global _face_detector
+    if _face_detector is None:
+        _face_detector = get_face_detector(YUNET_MODEL_PATH)
+    return _face_detector
+
+app = FastAPI(title="Unmaskd Detection API", version="0.3.0")
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in os.getenv("ALLOWED_ORIGINS", "").split(",") if origin.strip()],
@@ -39,6 +103,46 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.mount("/static", StaticFiles(directory=str(ROOT_DIR / "static")), name="static")
+
+@app.middleware("http")
+async def add_request_id(request: Request, call_next):
+    request_id = get_request_id()
+    request.state.request_id = request_id
+    request.state.client_ip = get_remote_address(request)
+    start_time = time.time()
+
+    # Log request
+    logger.info("Request started", extra={"request_id": request_id, "client_ip": request.state.client_ip, "method": request.method, "path": request.url.path})
+
+    response = await call_next(request)
+
+    process_time = time.time() - start_time
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Process-Time"] = f"{process_time:.4f}"
+
+    logger.info("Request completed", extra={"request_id": request_id, "client_ip": request.state.client_ip, "status_code": response.status_code, "duration_ms": round(process_time * 1000, 2)})
+
+    return response
+
+@app.on_event("startup")
+async def startup_event():
+    """Initialize face detector and download YuNet model if needed."""
+    global _face_detector
+
+    if os.getenv("UNMASKD_SKIP_MODEL_DOWNLOAD", "").strip().lower() in {"1", "true", "yes"}:
+        logger.info("Model download disabled by UNMASKD_SKIP_MODEL_DOWNLOAD; face alignment unavailable")
+        return
+
+    try:
+        if not validate_model_exists(YUNET_MODEL_PATH):
+            logger.info("YuNet model not found at %s, downloading...", YUNET_MODEL_PATH)
+            success = download_yunet_model(YUNET_MODEL_PATH)
+            if not success:
+                logger.warning("Failed to download YuNet model. Face alignment will be unavailable.")
+        _face_detector = get_face_detector(YUNET_MODEL_PATH)
+        logger.info("Face detector initialized successfully")
+    except Exception as e:
+        logger.warning("Face detector initialization failed: %s", e)
 
 _load_lock = threading.Lock()
 _audio_pipe = None
@@ -73,20 +177,48 @@ def get_video_pipe():
         return _video_pipe
 
 
+_FAKE_LABELS = {
+    "fake", "deepfake", "spoof", "spoofing", "synthetic", "generated", "manipulated",
+    "ai", "aivoice", "aispeech", "aiaudio", "neural", "bot", "impostor",
+}
+_REAL_LABELS = {
+    "real", "bonafide", "bona fide", "genuine", "authentic", "human", "humanvoice",
+    "natural", "recorded", "notfake", "nonfake", "original",
+}
+_FAKE_PATTERN = re.compile(
+    r"\b(fake|deepfake|spoof|synthetic|generated|manipulated|ai|neural|bot)\b"
+)
+_REAL_PATTERN = re.compile(
+    r"\b(real|bona fide|bonafide|genuine|authentic|human|natural|recorded)\b"
+)
+
+
 def fake_probability(predictions):
-    fake_words = ("fake", "spoof", "synthetic", "deepfake", "generated", "manipulated")
-    real_words = ("real", "bonafide", "bona fide", "genuine", "authentic")
+    """Map model labels to a fake probability.
+
+    Labels vary by model (``fake``/``real``, ``AIVoice``/``HumanVoice``,
+    ``spoof``/``bona fide`` ...). Matching is done on a compact form first and
+    then on word boundaries, so ``AIVoice`` is fake while ``said`` is not
+    mistaken for ``ai``. Returns None when no label is recognised, which the API
+    surfaces as an inconclusive result rather than a fabricated score.
+    """
     fake = real = 0.0
     known = False
     for item in predictions:
-        label = str(item.get("label", "")).lower()
+        raw = str(item.get("label", "")).strip().lower()
+        if not raw:
+            continue
         score = float(item.get("score", 0.0))
-        if label in {"not fake", "not_fake", "non-fake", "non_fake"}:
-            real += score; known = True
-        elif any(w in label for w in fake_words):
-            fake += score; known = True
-        elif any(w in label for w in real_words):
-            real += score; known = True
+        compact = re.sub(r"[^a-z0-9]+", "", raw)
+
+        # Real/negated labels are checked first so "not fake" is not read as fake.
+        if compact in _REAL_LABELS or _REAL_PATTERN.search(raw):
+            real += score
+            known = True
+        elif compact in _FAKE_LABELS or _FAKE_PATTERN.search(raw):
+            fake += score
+            known = True
+
     if not known:
         return None
     total = fake + real
@@ -108,27 +240,78 @@ def analyze_audio(path: str):
     y, sr = librosa.load(path, sr=16000, mono=True)
     if y.size == 0:
         raise ValueError("Audio track is empty")
+
+    # Audio quality assessment
+    duration = len(y) / sr
+    rms = float(np.sqrt(np.mean(y**2)))
+    peak = float(np.max(np.abs(y)))
+    clipping_ratio = float(np.sum(np.abs(y) > 0.99) / len(y))
+    dynamic_range = 20 * np.log10(peak / (rms + 1e-10)) if rms > 0 else 0
+    snr_estimate = 20 * np.log10(rms / (np.std(y) + 1e-10)) if np.std(y) > 0 else 0
+
+    # Voice activity detection using energy-based VAD
+    frame_length = int(0.025 * sr)  # 25ms frames
+    hop_length = int(0.010 * sr)    # 10ms hop
+    rms_frames = librosa.feature.rms(y=y, frame_length=frame_length, hop_length=hop_length)[0]
+    energy_threshold = np.median(rms_frames) * 0.5
+    voiced_frames = rms_frames > energy_threshold
+    voice_activity_ratio = float(np.mean(voiced_frames))
+
+    # Segment into chunks (5 seconds each, max 30 chunks = 150 seconds)
     chunk_len = 5 * sr
     chunks = []
     for start in range(0, len(y), chunk_len):
         chunk = y[start:start + chunk_len]
-        if len(chunk) >= int(1.0 * sr):
-            chunks.append((start / sr, min((start + len(chunk)) / sr, len(y) / sr), chunk))
+        if len(chunk) >= int(1.0 * sr):  # At least 1 second
+            chunks.append((start / sr, min((start + len(chunk)) / sr, duration), chunk))
+
     if not chunks:
-        chunks = [(0.0, len(y) / sr, y)]
+        chunks = [(0.0, duration, y)]
+
     scores, details = [], []
     for start, end, chunk in chunks[:30]:
+        # Per-chunk quality
+        chunk_rms = float(np.sqrt(np.mean(chunk**2)))
+        chunk_peak = float(np.max(np.abs(chunk)))
+        chunk_clipping = float(np.sum(np.abs(chunk) > 0.99) / len(chunk))
+
         preds = pipe(chunk, sampling_rate=16000, top_k=None)
         fp = fake_probability(preds)
-        details.append({"start": round(start, 2), "end": round(end, 2), "predictions": preds})
+        detail = {
+            "start": round(start, 2),
+            "end": round(end, 2),
+            "predictions": preds,
+            "quality": {
+                "rms": round(chunk_rms, 6),
+                "peak": round(chunk_peak, 4),
+                "clipping_ratio": round(chunk_clipping, 4)
+            }
+        }
+        details.append(detail)
         if fp is not None:
             scores.append(fp)
+
     confidence = model_confidence(scores)
     analyzed_seconds = min(len(y), 30 * chunk_len) / sr
-    return {"available": True, "fake_probability": round(float(np.mean(scores)), 4) if scores else None,
-            "duration": round(len(y) / sr, 2), "analyzed_duration": round(analyzed_seconds, 2),
-            "truncated": len(y) > 30 * chunk_len,
-            "chunks": details, "model": AUDIO_MODEL, "confidence": confidence}
+
+    return {
+        "available": True,
+        "fake_probability": round(float(np.mean(scores)), 4) if scores else None,
+        "duration": round(duration, 2),
+        "analyzed_duration": round(analyzed_seconds, 2),
+        "truncated": len(y) > 30 * chunk_len,
+        "chunks": details,
+        "model": AUDIO_MODEL,
+        "confidence": confidence,
+        "quality": {
+            "rms": round(rms, 6),
+            "peak": round(peak, 4),
+            "clipping_ratio": round(clipping_ratio, 4),
+            "dynamic_range_db": round(float(dynamic_range), 2),
+            "snr_estimate_db": round(float(snr_estimate), 2),
+            "voice_activity_ratio": round(voice_activity_ratio, 3)
+        }
+    }
 
 
 def analyze_video(path: str):
@@ -144,11 +327,25 @@ def analyze_video(path: str):
                 model.eval()
                 weights = models.EfficientNet_B0_Weights.DEFAULT
                 _local_video_transform = weights.transforms()
-                _local_video_class_to_idx = checkpoint["class_to_idx"]
+                _local_video_class_to_idx = checkpoint.get("class_to_idx", {"fake": 0, "real": 1})
                 _local_video_model = model
         pipe = None
     else:
         pipe = get_video_pipe()
+
+    # Check if checkpoint was trained with aligned faces
+    use_aligned_preprocessing = False
+    if checkpoint_path.exists():
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+        preprocessing = checkpoint.get("preprocessing", {"type": "full_frame"})
+        use_aligned_preprocessing = preprocessing.get("type") == "yunet_aligned_224"
+
+    face_detector = None
+    if use_aligned_preprocessing:
+        try:
+            face_detector = get_face_detector_instance()
+        except Exception as e:
+            logger.warning("Face detector unavailable, falling back to full-frame: %s", e)
 
     cap = cv2.VideoCapture(path)
     try:
@@ -160,16 +357,37 @@ def analyze_video(path: str):
         target = min(16, max(4, int(duration) + 1))
         indices = np.linspace(0, max(frame_count - 1, 0), target, dtype=int)
         scores, details = [], []
+        frames_with_faces = 0
+        frames_without_faces = 0
+
         for idx in sorted(set(indices.tolist())):
             cap.set(cv2.CAP_PROP_POS_FRAMES, int(idx))
             ok, frame = cap.read()
             if not ok:
                 continue
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+            # Preprocess frame: use aligned face if available, else full frame
+            rgb = None
+            face_detected = False
+            if use_aligned_preprocessing and face_detector is not None:
+                aligned_rgb = aligned_face(frame, face_detector)
+                if aligned_rgb is not None:
+                    rgb = aligned_rgb
+                    face_detected = True
+                    frames_with_faces += 1
+                else:
+                    frames_without_faces += 1
+
+            if rgb is None:
+                # Fallback to full frame
+                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                if use_aligned_preprocessing:
+                    frames_without_faces += 1
+
             if pipe is not None:
                 preds = pipe(Image.fromarray(rgb), top_k=None)
                 fp = fake_probability(preds)
-                details.append({"timestamp": round(idx / fps, 2), "predictions": preds})
+                details.append({"timestamp": round(idx / fps, 2), "predictions": preds, "face_detected": face_detected})
             else:
                 pil_image = Image.fromarray(rgb)
                 tensor = _local_video_transform(pil_image).unsqueeze(0)
@@ -185,16 +403,31 @@ def analyze_video(path: str):
                     {"label": label, "score": float(probabilities[int(index)].item())}
                     for label, index in sorted(class_to_idx.items(), key=lambda item: item[1])
                 ]
-                details.append({"timestamp": round(idx / fps, 2), "predictions": preds})
+                details.append({"timestamp": round(idx / fps, 2), "predictions": preds, "face_detected": face_detected})
             if fp is not None:
                 scores.append(fp)
+
+        # Log face detection stats
+        total_analyzed = frames_with_faces + frames_without_faces
+        if total_analyzed > 0 and use_aligned_preprocessing:
+            logger.info("Face detection: %d/%d frames had detectable faces", frames_with_faces, total_analyzed)
+
     finally:
         cap.release()
+
     confidence = model_confidence(scores)
-    return {"available": True, "fake_probability": round(float(np.mean(scores)), 4) if scores else None,
-            "duration": round(duration, 2), "frames_analyzed": len(details), "frames": details,
-            "model": str(checkpoint_path) if checkpoint_path.exists() else VIDEO_MODEL,
-            "confidence": confidence}
+    return {
+        "available": True,
+        "fake_probability": round(float(np.mean(scores)), 4) if scores else None,
+        "duration": round(duration, 2),
+        "frames_analyzed": len(details),
+        "frames_with_faces": frames_with_faces if use_aligned_preprocessing else None,
+        "frames_without_faces": frames_without_faces if use_aligned_preprocessing else None,
+        "frames": details,
+        "model": str(checkpoint_path) if checkpoint_path.exists() else VIDEO_MODEL,
+        "preprocessing": "yunet_aligned_224" if use_aligned_preprocessing else "full_frame",
+        "confidence": confidence
+    }
 
 
 def classify(overall_fake: Optional[float]):
@@ -208,12 +441,42 @@ def classify(overall_fake: Optional[float]):
 
 
 def _combine(video_result, audio_result):
-    scores, weights = [], []
+    """Fuse video and audio scores using confidence-weighted averaging.
+
+    Weights are based on:
+    - Model confidence (agreement across frames/chunks)
+    - Input quality (voice activity for audio, face detection rate for video)
+    """
+    scores = []
+    weights = []
+
     if audio_result and audio_result.get("fake_probability") is not None:
-        scores.append(audio_result["fake_probability"]); weights.append(0.4 if video_result else 1.0)
+        audio_conf = audio_result.get("confidence", {}).get("score", 50) / 100.0
+        audio_quality = audio_result.get("quality", {}).get("voice_activity_ratio", 0.5)
+        # Weight by confidence * quality
+        weight = audio_conf * audio_quality
+        scores.append(audio_result["fake_probability"])
+        weights.append(weight if weight > 0 else 0.1)
+
     if video_result and video_result.get("fake_probability") is not None:
-        scores.append(video_result["fake_probability"]); weights.append(0.6 if audio_result else 1.0)
-    return float(np.average(scores, weights=weights)) if scores else None
+        video_conf = video_result.get("confidence", {}).get("score", 50) / 100.0
+        # Video quality based on face detection rate
+        face_rate = 1.0
+        if video_result.get("frames_with_faces") is not None and video_result.get("frames_analyzed"):
+            face_rate = video_result["frames_with_faces"] / max(1, video_result["frames_analyzed"])
+        weight = video_conf * face_rate
+        scores.append(video_result["fake_probability"])
+        weights.append(weight if weight > 0 else 0.1)
+
+    if not scores:
+        return None
+
+    # Normalize weights
+    total_weight = sum(weights)
+    if total_weight == 0:
+        return float(np.mean(scores))
+    normalized_weights = [w / total_weight for w in weights]
+    return float(np.average(scores, weights=normalized_weights))
 
 
 def model_confidence(scores):
@@ -262,7 +525,33 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "healthy", "cuda": torch.cuda.is_available(), "audio_model": AUDIO_MODEL, "video_model": "local-efficientnet-b0" if Path(LOCAL_VIDEO_MODEL).is_file() else VIDEO_MODEL}
+    return {
+        "status": "healthy",
+        "cuda": torch.cuda.is_available(),
+        "audio_model": AUDIO_MODEL,
+        "video_model": "local-efficientnet-b0" if Path(LOCAL_VIDEO_MODEL).is_file() else VIDEO_MODEL,
+        "face_detector": "yunet" if _face_detector is not None else "unavailable",
+        "yunet_model_exists": validate_model_exists(YUNET_MODEL_PATH),
+        "max_concurrent_inference": MAX_CONCURRENT_INFERENCE,
+    }
+
+
+@app.get("/metrics")
+@limiter.limit("30/minute")
+async def metrics(request: Request):
+    """Return training metrics from the latest checkpoint."""
+    checkpoint_path = Path(LOCAL_VIDEO_MODEL)
+    metrics_file = checkpoint_path.parent / "metrics.json"
+    if not metrics_file.exists():
+        raise HTTPException(404, "Metrics not available")
+
+    try:
+        with open(metrics_file) as f:
+            data = json.load(f)
+        return data
+    except Exception as e:
+        logger.error("Failed to load metrics: %s", e)
+        raise HTTPException(500, "Failed to load metrics")
 
 
 @app.get("/live.html")
@@ -320,26 +609,39 @@ def _run_media_analysis(src: str, td: str, is_video: bool):
 
 
 @app.post("/analyze")
-async def analyze(file: UploadFile = File(...)):
+@limiter.limit("20/minute")
+async def analyze(request: Request, file: UploadFile = File(...)):
     filename = file.filename or "upload"
     suffix = Path(filename).suffix.lower()
     allowed = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".mp4", ".mov", ".webm", ".avi", ".mkv"}
     if suffix not in allowed:
         raise HTTPException(400, "Unsupported media type")
 
-    with tempfile.TemporaryDirectory() as td:
-        src = os.path.join(td, f"input{suffix}")
-        with open(src, "wb") as out:
-            total = 0
-            while chunk := await file.read(1024 * 1024):
-                total += len(chunk)
-                if total > MAX_MB * 1024 * 1024:
-                    raise HTTPException(413, f"File exceeds {MAX_MB} MB limit")
-                out.write(chunk)
-        is_video = suffix in {".mp4", ".mov", ".webm", ".avi", ".mkv"}
-        video_result, audio_result, errors = await asyncio.to_thread(_run_media_analysis, src, td, is_video)
+    # Concurrency control
+    async with inference_semaphore:
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, f"input{suffix}")
+            with open(src, "wb") as out:
+                total = 0
+                while chunk := await file.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > MAX_MB * 1024 * 1024:
+                        raise HTTPException(413, f"File exceeds {MAX_MB} MB limit")
+                    out.write(chunk)
+            is_video = suffix in {".mp4", ".mov", ".webm", ".avi", ".mkv"}
+            video_result, audio_result, errors = await asyncio.to_thread(_run_media_analysis, src, td, is_video)
 
     overall = _combine(video_result, audio_result)
+
+    # Determine if result is conclusive
+    has_video = video_result and video_result.get("fake_probability") is not None
+    has_audio = audio_result and audio_result.get("fake_probability") is not None
+    conclusive = has_video or has_audio
+
+    # Separate scores for transparency
+    video_score = video_result.get("fake_probability") if has_video else None
+    audio_score = audio_result.get("fake_probability") if has_audio else None
+
     confidences = []
     if video_result and video_result.get("confidence"):
         confidences.append(video_result["confidence"]["score"])
@@ -357,13 +659,24 @@ async def analyze(file: UploadFile = File(...)):
         overall_confidence = {
             "score": confidence_score,
             "label": confidence_label,
-            "method": "Frame and chunk agreement with probability margin",
+            "method": "Confidence-weighted fusion of frame/chunk agreement and input quality",
         }
-    return {"filename": filename, "verdict": classify(overall),
-            "fake_probability": round(overall, 4) if overall is not None else None,
-            "confidence": overall_confidence,
-            "audio": audio_result, "video": video_result, "errors": errors,
-            "note": "Research prototype. Model performance can vary across codecs, languages, generators and real-world media."}
+
+    verdict = classify(overall) if conclusive else "inconclusive"
+
+    return {
+        "filename": filename,
+        "verdict": verdict,
+        "fake_probability": round(overall, 4) if overall is not None else None,
+        "confidence": overall_confidence,
+        "video_score": video_score,
+        "audio_score": audio_score,
+        "conclusive": conclusive,
+        "audio": audio_result,
+        "video": video_result,
+        "errors": errors,
+        "note": "Research prototype. Model performance can vary across codecs, languages, generators and real-world media."
+    }
 
 
 @app.websocket("/live")
