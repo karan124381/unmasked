@@ -1,23 +1,92 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Unmaskd — Live Analysis</title>
-<style>
-:root{--bg:#07090d;--panel:#0e141d;--line:#202936;--text:#f4f7fb;--muted:#9ca8b8;--accent:#7c5cff;--ok:#71e3b2;--warn:#ffd166}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif}.wrap{max-width:1050px;margin:auto;padding:28px}.top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:18px}.logo{font-weight:800;font-size:22px}.logo span{color:var(--accent)}a{color:inherit;text-decoration:none}.btn{border:1px solid var(--line);background:#111722;color:#fff;border-radius:10px;padding:11px 15px;cursor:pointer}.primary{background:linear-gradient(135deg,var(--accent),#5e7cff);border:0}.controls{display:flex;gap:10px;flex-wrap:wrap;margin:24px 0}.grid{display:grid;grid-template-columns:1.4fr .6fr;gap:18px}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}.video{width:100%;aspect-ratio:16/9;background:#030507;border-radius:12px;object-fit:contain}.status{font-size:14px;color:var(--muted);margin-top:12px}.verdict{font-size:30px;font-weight:800;margin:8px 0}.meter{height:9px;background:#202936;border-radius:9px;overflow:hidden}.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),#29d3c2);transition:.3s}.small{font-size:13px;color:var(--muted);line-height:1.5}@media(max-width:760px){.grid{grid-template-columns:1fr}}
-</style></head>
-<body><div class="wrap"><div class="top"><a class="logo" href="./">UNMASK<span>D</span></a><a href="./" class="btn">Back</a></div>
-<h1>Live media analysis</h1><p class="small">Unmaskd analyzes short rolling audio/video windows while a stream is active. This is a research prototype; it is not a guarantee that a call is authentic.</p>
-<div class="controls"><button id="camera" class="btn primary">Start camera + mic</button><button id="screen" class="btn">Analyze shared screen</button><button id="stop" class="btn">Stop</button></div>
-<div class="grid"><div class="card"><video id="preview" class="video" autoplay muted playsinline></video><div id="status" class="status">Idle</div></div><div class="card"><div class="small">Current assessment</div><div id="verdict" class="verdict">Waiting</div><div class="small" id="scoreText">No analysis yet</div><div class="meter" style="margin-top:15px"><i id="scoreBar"></i></div><div class="small" style="margin-top:18px">The browser records a short WebM window and sends it to the configured Unmaskd API. Live analysis needs a deployed Python backend.</div></div></div></div>
-<script>
-const API_URL = localStorage.getItem('UNMASKD_API_URL') || 'http://localhost:8000';
-const preview=document.getElementById('preview'),statusEl=document.getElementById('status'),verdict=document.getElementById('verdict'),scoreText=document.getElementById('scoreText'),bar=document.getElementById('scoreBar');
-let stream=null,recorder=null,timer=null,busy=false;
-function setStatus(x){statusEl.textContent=x}
-async function start(kind){stop(); try{stream=kind==='screen'?await navigator.mediaDevices.getDisplayMedia({video:true,audio:true}):await navigator.mediaDevices.getUserMedia({video:true,audio:true}); preview.srcObject=stream; stream.getTracks().forEach(t=>t.addEventListener('ended',stop)); setStatus('Live stream active — analyzing rolling windows'); recordLoop();}catch(e){setStatus('Permission/capture error: '+e.message)}}
-function recordLoop(){if(!stream)return; const chunks=[]; recorder=new MediaRecorder(stream,{mimeType:'video/webm'}); recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}; recorder.onstop=async()=>{if(!chunks.length||busy||!stream)return; const blob=new Blob(chunks,{type:'video/webm'}); busy=true; setStatus('Analyzing latest window…'); try{const fd=new FormData();fd.append('file',blob,'live-window.webm');const r=await fetch(API_URL+'/analyze',{method:'POST',body:fd});if(!r.ok)throw new Error(await r.text());const d=await r.json();updateResult(d)}catch(e){setStatus('Backend unavailable: '+e.message)}finally{busy=false;if(stream)recordLoop()}}; recorder.start(); timer=setTimeout(()=>{if(recorder&&recorder.state==='recording')recorder.stop()},5000)}
-function updateResult(d){const p=typeof d.fake_probability==='number'?d.fake_probability: null;if(p===null){verdict.textContent='Insufficient signal';scoreText.textContent='Model labels or backend analysis unavailable';bar.style.width='0%';return}const pct=Math.round(p*100);verdict.textContent=d.verdict||'Unknown';scoreText.textContent='Estimated manipulation probability: '+pct+'%';bar.style.width=pct+'%';setStatus('Live stream active — latest window analyzed')}
-function stop(){if(timer)clearTimeout(timer);timer=null;if(recorder&&recorder.state!=='inactive')recorder.stop();recorder=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}preview.srcObject=null;setStatus('Stopped')}
-document.getElementById('camera').onclick=()=>start('camera');document.getElementById('screen').onclick=()=>start('screen');document.getElementById('stop').onclick=stop;
-</script></body></html>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live Analysis | UNMASKD</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root{color-scheme:dark;--bg:#0b0d12;--surface:#11141b;--surface2:#161922;--border:#262b36;--text:#f2f4f8;--muted:#9ca3b2;--blue:#4f7cff;--blue-light:#91aaff;--green:#63c6a4}
+    *{box-sizing:border-box}body{margin:0;font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+    .topbar{height:68px;display:flex;align-items:center;justify-content:space-between;padding:0 32px;border-bottom:1px solid var(--border)}
+    .brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:750}.brand-mark{width:32px;height:32px;display:grid;place-items:center;border:1px solid #3a4354;border-radius:7px;background:var(--surface2);color:var(--blue-light)}.brand-mark i{width:18px}
+    .btn{min-height:42px;border:1px solid var(--border);border-radius:7px;padding:10px 14px;background:var(--surface);color:var(--text);display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;font-weight:650}.btn.primary{background:var(--blue);border-color:var(--blue)}.btn i{width:17px}.btn:hover{border-color:#4c5567}.btn.primary:hover{background:#5b86ff}
+    .shell{max-width:1180px;margin:auto;padding:32px}.heading{display:flex;justify-content:space-between;gap:20px;align-items:end;margin-bottom:20px}.heading h1{margin:5px 0 4px;font-size:32px}.heading p{margin:0;color:var(--muted);font-size:13px}.kicker{color:var(--blue-light);text-transform:uppercase;letter-spacing:.13em;font-size:11px;font-weight:700}
+    .controls{display:flex;gap:8px;margin:18px 0}.grid{display:grid;grid-template-columns:1.45fr .55fr;gap:12px}.card{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:18px}.video{width:100%;aspect-ratio:16/9;border-radius:8px;background:#08090d;object-fit:contain}.status{margin-top:10px;color:var(--muted);font-size:13px}.verdict{margin:9px 0 3px;font-size:30px}.small{color:var(--muted);font-size:13px;line-height:1.6}.meter{height:8px;margin-top:14px;border-radius:4px;background:#242936;overflow:hidden}.meter i{display:block;width:0;height:100%;background:var(--blue)}
+    @media(max-width:800px){.topbar{padding:0 18px}.shell{padding:18px}.heading{align-items:start}.heading .btn{display:none}.grid{grid-template-columns:1fr}.controls{flex-wrap:wrap}}
+  </style>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark"><i data-lucide="scan-eye"></i></span><span>UNMASKD</span></a><a class="btn" href="/"><i data-lucide="arrow-left"></i> Back</a></header>
+  <main class="shell">
+    <div class="heading"><div><span class="kicker">Realtime workspace</span><h1>Live media analysis</h1><p>3-second rolling camera or screen capture windows</p></div></div>
+    <div class="controls"><button id="camera" class="btn primary"><i data-lucide="video"></i> Start camera and microphone</button><button id="screen" class="btn"><i data-lucide="monitor-up"></i> Analyze shared screen</button><button id="stop" class="btn"><i data-lucide="square"></i> Stop</button></div>
+    <div class="grid">
+      <div class="card"><video id="preview" class="video" autoplay muted playsinline></video><div id="status" class="status">Idle</div></div>
+      <div class="card"><span class="kicker">Current assessment</span><div id="verdict" class="verdict">Waiting</div><div id="scoreText" class="small">No analysis yet</div><div class="meter"><i id="scoreBar"></i></div><p class="small">The browser sends short WebM windows to the configured UNMASKD API. This is a research estimate, not proof of authenticity.</p></div>
+    </div>
+  </main>
+  <script>
+    const API_URL=localStorage.getItem('UNMASKD_API_URL')||'http://localhost:8000';
+    const WS_URL=API_URL.replace(/^http/,'ws')+'/live';
+    const preview=document.getElementById('preview'),statusEl=document.getElementById('status'),verdict=document.getElementById('verdict'),scoreText=document.getElementById('scoreText'),bar=document.getElementById('scoreBar');
+    let stream=null,recorder=null,timer=null,socket=null,busy=false;
+    function setStatus(text){statusEl.textContent=text}
+    async function start(kind){
+      stop();
+      try{
+        stream=kind==='screen'?await navigator.mediaDevices.getDisplayMedia({video:true,audio:true}):await navigator.mediaDevices.getUserMedia({video:true,audio:true});
+        preview.srcObject=stream;
+        stream.getTracks().forEach(track=>track.addEventListener('ended',stop));
+        socket=new WebSocket(WS_URL);
+        socket.onopen=()=>{socket.send(JSON.stringify({type:'start',window_seconds:3}));recordLoop()};
+        socket.onmessage=event=>{
+          const message=JSON.parse(event.data);
+          if(message.type==='ready')setStatus('Live capture active');
+          if(message.type==='error')setStatus('Analysis error: '+message.message);
+          if(message.type==='result')updateResult(message);
+        };
+        socket.onclose=()=>{if(stream)setStatus('Live connection closed')};
+        socket.onerror=()=>setStatus('Cannot connect to the analysis API');
+      }catch(error){setStatus('Permission or capture error: '+error.message)}
+    }
+    function recordLoop(){
+      if(!stream||!socket||socket.readyState!==WebSocket.OPEN)return;
+      const chunks=[];
+      recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8,opus'});
+      recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data)};
+      recorder.onstop=()=>{
+        if(!chunks.length||busy||!stream||socket.readyState!==WebSocket.OPEN)return;
+        busy=true;
+        setStatus('Analyzing the latest 3-second window');
+        const blob=new Blob(chunks,{type:'video/webm'});
+        blob.arrayBuffer().then(buffer=>{if(socket&&socket.readyState===WebSocket.OPEN)socket.send(buffer)}).finally(()=>{busy=false;if(stream)recordLoop()});
+      };
+      recorder.start();
+      timer=setTimeout(()=>{if(recorder&&recorder.state==='recording')recorder.stop()},3000);
+    }
+    function updateResult(data){
+      if(typeof data.fake_probability!=='number'){verdict.textContent='Insufficient evidence';scoreText.textContent='Waiting for stable rolling evidence';bar.style.width='0%';setStatus('Collecting evidence');return}
+      const pct=Math.round(data.fake_probability*100);
+      verdict.textContent=data.verdict==='high-risk'?'High risk':data.verdict==='suspicious'?'Suspicious':data.verdict==='low-risk'?'Low risk':'Insufficient evidence';
+      const confidence=typeof data.confidence==='number'?'; model consistency confidence: '+data.confidence+'%':'';
+      scoreText.textContent='Rolling manipulation estimate: '+pct+'%, '+data.rolling_windows+' windows'+confidence;
+      bar.style.width=pct+'%';
+      setStatus('Window '+data.window+' analyzed');
+    }
+    function stop(){
+      if(timer)clearTimeout(timer);timer=null;
+      if(recorder&&recorder.state==='recording')recorder.stop();recorder=null;
+      if(socket&&socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:'stop'}));
+      if(socket)socket.close();socket=null;
+      if(stream){stream.getTracks().forEach(track=>track.stop());stream=null}
+      preview.srcObject=null;busy=false;setStatus('Stopped');
+    }
+    document.getElementById('camera').onclick=()=>start('camera');
+    document.getElementById('screen').onclick=()=>start('screen');
+    document.getElementById('stop').onclick=stop;
+    if(window.lucide)lucide.createIcons({attrs:{'stroke-width':1.7}});
+  </script>
+</body>
+</html>

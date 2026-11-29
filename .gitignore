@@ -1,0 +1,13 @@
+# Local datasets and downloaded archives
+data/
+*.zip
+
+# Python environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+
+# Credential files
+.kaggle/
+kaggle.json
+.env
