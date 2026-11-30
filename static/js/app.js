@@ -42,9 +42,17 @@ const state = {
 // ============================================
 // DOM Utilities
 // ============================================
-const $ = (id) => document.getElementById(id);
+// Accepts both 'id' and '#id' forms; the codebase uses both conventions.
+const $ = (id) => document.getElementById(String(id).replace(/^#/, ''));
 const $$ = (selector) => document.querySelectorAll(selector);
 const $1 = (selector) => document.querySelector(selector);
+
+/** Null-safe text write: never throws when an element is absent. */
+function setText(id, value) {
+  const el = typeof id === 'string' ? document.getElementById(id.replace(/^#/, '')) : id;
+  if (el) el.textContent = value;
+  return el;
+}
 
 // Page initialisers bind DOM listeners; guard so repeat visits do not double-bind.
 const initialized = new Set();
@@ -156,6 +164,12 @@ function showModal(title, body, onConfirm, confirmText = 'Confirm', confirmClass
 // Page Navigation
 // ============================================
 function showPage(pageName) {
+  // Live monitoring is a separate document (live.html) with its own module.
+  if (pageName === 'live') {
+    window.location.href = '/live.html';
+    return;
+  }
+
   // Hide all pages
   $$('.page').forEach(p => p.classList.add('hidden'));
   $$('.nav-tab, .sidebar-item').forEach(b => b.classList.remove('active'));
@@ -214,35 +228,41 @@ async function pollHealth() {
   try {
     const health = await checkHealth();
     state.health = health;
-    $('#apiStatusBadge').textContent = 'Connected';
-    $('#apiStatusBadge').className = 'badge badge-success';
-    $('#faceDetectorBadge').textContent = health.face_detector === 'yunet' ? 'YuNet Active' : 'Unavailable';
-    $('#faceDetectorBadge').className = health.face_detector === 'yunet' ? 'badge badge-success' : 'badge badge-warning';
+    setText('apiStatusBadge', 'Connected');
+    const apiBadge = $('#apiStatusBadge');
+    if (apiBadge) apiBadge.className = 'badge badge-success';
+    setText('faceDetectorBadge', health.face_detector === 'yunet' ? 'YuNet Active' : 'Unavailable');
+    const fdBadge = $('#faceDetectorBadge');
+    if (fdBadge) fdBadge.className = health.face_detector === 'yunet' ? 'badge badge-success' : 'badge badge-warning';
 
     // Real system health fields (no invented CPU/memory numbers)
-    $('#healthGpu').textContent = health.cuda ? 'CUDA' : 'CPU';
-    $('#healthFaceDetector').textContent = health.face_detector === 'yunet' ? 'YuNet' : 'Off';
+    setText('healthGpu', health.cuda ? 'CUDA' : 'CPU');
+    setText('healthFaceDetector', health.face_detector === 'yunet' ? 'YuNet' : 'Off');
     const cal = health.calibration || {};
-    $('#healthCalibration').textContent = cal.calibrated ? `T=${Number(cal.temperature).toFixed(2)}` : 'Raw';
-    $('#healthConcurrency').textContent = health.max_concurrent_inference ?? '--';
-    $('#healthVideoModel').textContent = health.video_model || '--';
-    $('#healthVideoModel').className = 'font-mono truncate';
-    $('#healthVideoModel').title = health.video_model || '';
-    $('#healthAudioModel').textContent = health.audio_model || '--';
-    $('#healthAudioModel').className = 'font-mono truncate';
-    $('#healthAudioModel').title = health.audio_model || '';
-    $('#healthCheckedAt').textContent = new Date().toLocaleTimeString();
+    setText('healthCalibration', cal.calibrated ? `T=${Number(cal.temperature).toFixed(2)}` : 'Raw');
+    setText('healthConcurrency', health.max_concurrent_inference ?? '--');
+    setText('healthVideoModel', health.video_model || '--');
+    const vm = $('#healthVideoModel');
+    if (vm) {
+      vm.className = 'font-mono truncate';
+      vm.title = health.video_model || '';
+    }
+    setText('healthAudioModel', health.audio_model || '--');
+    const am = $('#healthAudioModel');
+    if (am) {
+      am.className = 'font-mono truncate';
+      am.title = health.audio_model || '';
+    }
+    setText('healthCheckedAt', new Date().toLocaleTimeString());
 
     renderAccuracyStat();
     refreshIcons();
   } catch (e) {
     state.health = null;
-    $('#apiStatusBadge').textContent = 'Disconnected';
-    $('#apiStatusBadge').className = 'badge badge-danger';
-    ['#healthGpu', '#healthFaceDetector', '#healthCalibration', '#healthConcurrency'].forEach(sel => {
-      const el = $(sel.slice(1));
-      if (el) el.textContent = '--';
-    });
+    setText('apiStatusBadge', 'Disconnected');
+    const apiBadge = $('#apiStatusBadge');
+    if (apiBadge) apiBadge.className = 'badge badge-danger';
+    ['healthGpu', 'healthFaceDetector', 'healthCalibration', 'healthConcurrency'].forEach(id => setText(id, '--'));
     setTrend($('#statAccuracyTrend'), 'API offline', 'bad');
     refreshIcons();
   }
@@ -259,16 +279,16 @@ function initDashboard() {
 }
 
 function renderDashboardStats() {
-  const history = state.history;
+  const history = Array.isArray(state.history) ? state.history : [];
   const video = history.filter(h => h.type === 'video');
   const audio = history.filter(h => h.type === 'audio');
   const live = history.filter(h => h.type === 'live');
   const highRisk = history.filter(h => h.verdict === 'high-risk');
   const total = history.length;
 
-  $('#statVideoAnalyses').textContent = video.length;
-  $('#statAudioAnalyses').textContent = audio.length;
-  $('#statHighRisk').textContent = highRisk.length;
+  setText('statVideoAnalyses', video.length);
+  setText('statAudioAnalyses', audio.length);
+  setText('statHighRisk', highRisk.length);
 
   const videoHigh = video.filter(h => h.verdict === 'high-risk').length;
   const audioHigh = audio.filter(h => h.verdict === 'high-risk').length;
@@ -297,7 +317,7 @@ async function renderAccuracyStat() {
   const valueEl = $('#statAccuracy');
   if (state.metrics && state.metrics.test) {
     const acc = state.metrics.test.accuracy;
-    valueEl.textContent = acc != null ? formatPercent(acc, 1) : '--';
+    setText(valueEl, acc != null ? formatPercent(acc, 1) : '--');
     const ece = state.metrics.test.ece;
     setTrend(
       $('#statAccuracyTrend'),
@@ -310,7 +330,7 @@ async function renderAccuracyStat() {
     const metrics = await fetchMetrics();
     state.metrics = metrics;
     const acc = metrics.test?.accuracy;
-    valueEl.textContent = acc != null ? formatPercent(acc, 1) : '--';
+    setText(valueEl, acc != null ? formatPercent(acc, 1) : '--');
     const ece = metrics.test?.ece;
     const calibrated = metrics.calibration?.calibrated;
     setTrend(
@@ -319,7 +339,7 @@ async function renderAccuracyStat() {
       calibrated && ece != null && ece <= 0.05 ? 'good' : 'neutral'
     );
   } catch (e) {
-    valueEl.textContent = '--';
+    setText(valueEl, '--');
     setTrend($('#statAccuracyTrend'), 'metrics unavailable', 'neutral');
   }
   refreshIcons();
@@ -1686,26 +1706,23 @@ async function init() {
 
   // Mobile sidebar toggle
   $('.sidebar-toggle')?.addEventListener('click', () => {
-    $('.app-sidebar').classList.toggle('collapsed');
+    $('.app-sidebar')?.classList.toggle('collapsed');
   });
 
   // Sidebar overlay click
   $('.sidebar-overlay')?.addEventListener('click', () => {
-    $('.app-sidebar').classList.remove('open');
-    $('.sidebar-overlay').classList.remove('visible');
+    $('.app-sidebar')?.classList.remove('open');
+    $('.sidebar-overlay')?.classList.remove('visible');
   });
-
-  // Mobile menu button (if needed)
-  // ...
 
   // User dropdown
   $('.user-menu')?.addEventListener('click', (e) => {
     if (e.target.closest('.user-avatar')) {
-      $('.user-menu').classList.toggle('open');
+      $('.user-menu')?.classList.toggle('open');
     }
   });
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('.user-menu')) $('.user-menu').classList.remove('open');
+    if (!e.target.closest('.user-menu')) $('.user-menu')?.classList.remove('open');
   });
 
   // Initial page load
@@ -1727,11 +1744,16 @@ async function init() {
   console.log('UNMASKD Dashboard initialized');
 }
 
-// Start when DOM ready
+// Start when the DOM is ready. Module scripts are deferred, but be explicit so
+// element lookups never race parsing.
+function boot() {
+  init().catch((error) => console.error('Init failed:', error));
+}
+
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', init);
+  document.addEventListener('DOMContentLoaded', boot, { once: true });
 } else {
-  init();
+  boot();
 }
 
 // Export for debugging

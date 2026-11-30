@@ -39,7 +39,8 @@ const state = {
 // ============================================
 // DOM Elements
 // ============================================
-const $ = (id) => document.getElementById(id);
+// Accepts both 'id' and '#id' forms; the codebase uses both conventions.
+const $ = (id) => document.getElementById(String(id).replace(/^#/, ''));
 const $1 = (selector) => document.querySelector(selector);
 
 // ============================================

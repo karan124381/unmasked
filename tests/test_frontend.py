@@ -100,3 +100,49 @@ def test_performance_page_uses_metrics_endpoint():
     app = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
     assert "fetchMetrics" in app
     assert "renderPerformanceUnavailable" in app
+
+
+def test_dollar_helper_accepts_hash_prefix():
+    """$ is getElementById; it must tolerate jQuery-style '#id' arguments."""
+    for name in ("app.js", "live.js"):
+        source = (STATIC / "js" / name).read_text(encoding="utf-8")
+        assert "replace(/^#/, '')" in source, f"{name} $ helper does not strip '#'"
+
+
+def test_referenced_ids_exist_in_html():
+    """Every $('...') / setText('...') id in app.js must exist in a served page.
+
+    app.js carries some live-monitor code whose ids live in live.html, so ids
+    present in either document are accepted.
+    """
+    import re
+
+    app = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
+    index_html = (ROOT / "index.html").read_text(encoding="utf-8")
+    live_html = (ROOT / "live.html").read_text(encoding="utf-8")
+    present = set(re.findall(r'id="([^"]+)"', index_html)) | set(re.findall(r'id="([^"]+)"', live_html))
+
+    referenced = set(re.findall(r"\$\(\s*'#([A-Za-z0-9_-]+)'", app))
+    referenced |= set(re.findall(r"setText\(\s*'([A-Za-z0-9_-]+)'", app))
+
+    missing = sorted(i for i in referenced if i not in present)
+    assert not missing, f"app.js references missing element ids: {missing}"
+
+
+def test_live_referenced_ids_exist():
+    import re
+
+    live = (STATIC / "js" / "live.js").read_text(encoding="utf-8")
+    html = (ROOT / "live.html").read_text(encoding="utf-8")
+    present = set(re.findall(r'id="([^"]+)"', html))
+
+    referenced = set(re.findall(r"\$\(\s*'#([A-Za-z0-9_-]+)'", live))
+    missing = sorted(i for i in referenced if i not in present)
+    assert not missing, f"live.js references missing element ids: {missing}"
+
+
+def test_assets_are_cache_busted():
+    """Static URLs carry a version so browsers pick up new modules."""
+    for name in ("index.html", "live.html"):
+        html = (ROOT / name).read_text(encoding="utf-8")
+        assert "?v=" in html, f"{name} assets are not cache-busted"
