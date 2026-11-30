@@ -346,7 +346,7 @@ def analyze_audio(path: str):
 
 
 def analyze_video(path: str):
-    global _local_video_model, _local_video_transform, _local_video_class_to_idx, _video_calibrated
+    global _local_video_model, _local_video_transform, _local_video_class_to_idx, _video_calibrated, _video_temperature
     checkpoint_path = Path(LOCAL_VIDEO_MODEL)
     if checkpoint_path.exists():
         with _load_lock:
