@@ -64,7 +64,7 @@ class FaceDetector:
     def detect_faces(self, frame: np.ndarray) -> List[np.ndarray]:
         """Detect faces in frame. Returns list of face bounding boxes with landmarks.
 
-        Each face is a 1D array: [x, y, w, h, score, l0_x, l0_y, l1_x, l1_y, l2_x, l2_y, l3_x, l3_y, l4_x, l4_y]
+        Each face is a 1D array: [x, y, w, h, l0_x, l0_y, l1_x, l1_y, l2_x, l2_y, l3_x, l3_y, l4_x, l4_y, score]
         """
         if self._detector is None:
             raise RuntimeError("Detector not initialized")
@@ -94,7 +94,7 @@ class FaceDetector:
         Returns:
             Aligned 224x224 RGB face crop, or None if alignment fails
         """
-        # Face landmarks are at indices 4:14 (5 points, 2 coords each)
+        # YuNet stores the five landmark pairs at indices 4:14; confidence is last.
         points = face[4:14].reshape(5, 2).astype(np.float32)
 
         # Estimate affine transform from detected landmarks to target points
