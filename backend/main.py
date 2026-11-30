@@ -165,6 +165,7 @@ _local_video_model = None
 _local_video_transform = None
 _local_video_class_to_idx = None
 _video_temperature = 1.0  # temperature scaling for calibration (1.0 = no scaling)
+_video_calibrated = False
 
 LOCAL_VIDEO_MODEL = os.getenv(
     "LOCAL_VIDEO_MODEL",
@@ -333,7 +334,7 @@ def analyze_audio(path: str):
 
 
 def analyze_video(path: str):
-    global _local_video_model, _local_video_transform, _local_video_class_to_idx
+    global _local_video_model, _local_video_transform, _local_video_class_to_idx, _video_calibrated
     checkpoint_path = Path(LOCAL_VIDEO_MODEL)
     if checkpoint_path.exists():
         with _load_lock:
@@ -349,6 +350,7 @@ def analyze_video(path: str):
                 # Load temperature calibration if present
                 calibration = checkpoint.get("calibration", {})
                 _video_temperature = float(calibration.get("temperature", 1.0))
+                _video_calibrated = bool(calibration)
                 _local_video_model = model
         pipe = None
     else:
@@ -551,21 +553,13 @@ def root():
 @app.get("/health")
 def health():
     has_checkpoint = Path(LOCAL_VIDEO_MODEL).is_file()
-    calibration_info = {}
-    if has_checkpoint:
-        try:
-            checkpoint = torch.load(LOCAL_VIDEO_MODEL, map_location="cpu", weights_only=True)
-            calibration = checkpoint.get("calibration", {})
-            if calibration:
-                calibration_info = {
-                    "calibrated": True,
-                    "method": calibration.get("method", "temperature_scaling"),
-                    "temperature": calibration.get("temperature"),
-                }
-            else:
-                calibration_info = {"calibrated": False}
-        except Exception:
-            calibration_info = {"calibrated": False, "error": "failed to load"}
+    # Keep health checks cheap: loading the video checkpoint here can exceed
+    # Render's 5-second probe timeout on a cold, CPU-only instance.
+    calibration_info = (
+        {"calibrated": _video_calibrated, "temperature": _video_temperature}
+        if _local_video_model is not None
+        else {"calibrated": None}
+    )
 
     return {
         "status": "healthy",
