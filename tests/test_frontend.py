@@ -41,11 +41,23 @@ def test_live_page_references_live_module():
 
 
 def test_no_inline_module_scripts_remain():
-    """Behaviour must live in modules, not inline <script> blocks."""
+    """Behaviour must live in modules, not inline <script> blocks.
+
+    The only permitted inline script is the error shim that reports script
+    failures (it must run even when the module itself fails to load).
+    """
     for name in ("index.html", "live.html"):
         html = (ROOT / name).read_text(encoding="utf-8")
         inline = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.DOTALL)
-        assert inline == [], f"{name} still has inline script blocks"
+        non_shim = [block for block in inline if "jsErrorBanner" not in block]
+        assert non_shim == [], f"{name} still has inline script blocks"
+
+
+def test_error_shim_present():
+    for name in ("index.html", "live.html"):
+        html = (ROOT / name).read_text(encoding="utf-8")
+        assert 'id="jsErrorBanner"' in html, f"{name} missing error banner"
+        assert "unhandledrejection" in html, f"{name} missing rejection handler"
 
 
 def test_app_module_defines_required_exports():

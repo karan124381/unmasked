@@ -11,11 +11,29 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-  <link rel="stylesheet" href="/static/css/theme.css?v=20261130.2">
-  <link rel="stylesheet" href="/static/css/app.css?v=20261130.2">
+  <link rel="stylesheet" href="/static/css/theme.css?v=20261130.3">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261130.3">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div id="jsErrorBanner" class="js-error-banner" role="alert" hidden></div>
+  <script>
+    // Error shim: surfaces module load/runtime failures that would otherwise be silent.
+    (function () {
+      function show(message) {
+        var el = document.getElementById('jsErrorBanner');
+        if (!el) return;
+        el.textContent = 'JavaScript error: ' + message;
+        el.hidden = false;
+      }
+      window.addEventListener('error', function (e) {
+        show((e.message || 'resource failed') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        show(String((e.reason && (e.reason.stack || e.reason.message)) || e.reason));
+      });
+    })();
+  </script>
   <div class="app">
     <!-- Header -->
     <header class="app-header" role="banner">
@@ -1140,6 +1158,6 @@
   </div>
 
   <!-- Scripts -->
-  <script type="module" src="/static/js/app.js?v=20261130.2"></script>
+  <script type="module" src="/static/js/app.js?v=20261130.3"></script>
 </body>
 </html>
