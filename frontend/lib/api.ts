@@ -58,19 +58,23 @@ function frameFakeProbability(frame: FrameResult): number | null {
   return total > 0 ? fake / total : null;
 }
 
-export async function analyze(file: File, onProgress: (n: number) => void, signal: AbortSignal): Promise<Report> {
+export async function analyze(file: File, onProgress: (n: number) => void, signal: AbortSignal, onAnalyzing?: () => void): Promise<Report> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API}/analyze`);
     xhr.responseType = "json";
+    xhr.timeout = 6 * 60 * 1000;
+    xhr.upload.onload = () => onAnalyzing?.();
     xhr.upload.onprogress = event => {
       if (event.lengthComputable) onProgress(event.loaded / event.total);
     };
-    xhr.onerror = () => reject(new Error("Could not reach the analysis service."));
+    xhr.onerror = () => reject(new Error("The connection to the analysis service was interrupted. Check the service and try again."));
+    xhr.ontimeout = () => reject(new Error("Analysis took longer than six minutes and timed out. Try a shorter clip or retry when the service is less busy."));
     xhr.onabort = () => reject(new DOMException("Cancelled", "AbortError"));
     xhr.onload = () => {
       if (xhr.status < 200 || xhr.status >= 300) {
-        reject(new Error(xhr.response?.detail || "Analysis failed. Please try another clip."));
+        const detail = typeof xhr.response?.detail === "string" ? xhr.response.detail : "";
+        reject(new Error(detail || `Analysis service returned HTTP ${xhr.status}. Please retry shortly.`));
         return;
       }
 
