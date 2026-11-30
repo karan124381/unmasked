@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0a0d14">
+  <meta name="theme-color" content="#0B0F19">
   <title>Live Monitor | UNMASKD</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,7 +13,11 @@
   <link rel="stylesheet" href="/static/css/theme.css?v=20261130.5">
   <link rel="stylesheet" href="/static/css/app.css?v=20261130.4">
   <link rel="stylesheet" href="/static/css/live.css?v=20261130.4">
+<<<<<<< HEAD
   <link rel="stylesheet" href="/static/css/polish.css?v=20261130.5">
+=======
+  <link rel="stylesheet" href="/static/css/live-editorial.css?v=20261201.4">
+>>>>>>> ce41028 (Prepare Render deployment)
   <style>
     /* Live-specific additions */
     .live-fullscreen { position: fixed; inset: 0; z-index: 9999; background: var(--bg-primary); }
@@ -48,16 +52,16 @@
         <a href="/" class="brand" aria-label="Back to Dashboard">
           <div class="brand-mark" aria-hidden="true"><i data-lucide="shield-check" class="icon-lg"></i></div>
           <span class="brand-text">UNMASKD</span>
-          <span class="brand-tagline">Live</span>
+          <span class="brand-tagline">Live desk</span>
         </a>
       </div>
       <div class="header-center">
-        <h1 style="font-size:1.25rem;font-weight:600;">Live Deepfake Monitor</h1>
+        <h1 style="font-size:1rem;font-weight:600;">Live Deepfake Monitor</h1>
       </div>
       <div class="header-right">
         <div class="flex items-center gap-3">
           <span class="badge badge-muted" id="connectionStatus">Disconnected</span>
-          <a href="/" class="btn btn-ghost btn-sm"><i data-lucide="arrow-left" class="icon-sm"></i> Dashboard</a>
+          <a href="/" class="btn btn-ghost btn-sm"><i data-lucide="arrow-left" class="icon-sm"></i> Evidence desk</a>
         </div>
       </div>
     </header>
@@ -122,7 +126,7 @@
         <header class="page-header">
           <div class="page-title-group">
             <h1 class="page-title">Live Monitor</h1>
-            <p class="page-subtitle" id="pageSubtitle">Configure inputs and start real-time deepfake detection</p>
+            <p class="page-subtitle" id="pageSubtitle">Choose an input to begin a live review. Results are model signals, not proof.</p>
           </div>
           <div class="page-actions">
             <button class="btn btn-primary" id="headerStartBtn"><i data-lucide="play" class="icon-sm"></i> Start Session</button>
@@ -183,18 +187,19 @@
                   </div>
                   <div class="flex justify-between text-xs text-muted mt-1">
                     <span>Silence</span>
-                    <span id="audioLevelText">-60 dB</span>
+                    <span id="audioLevelText">— dBFS</span>
                     <span>Clipping</span>
                   </div>
                 </div>
+                  <p class="live-meter-note">This is a digital level meter. Values below 0 dBFS are normal; it is not a calibrated room-volume reading.</p>
                 <div class="detail-grid">
                   <div class="detail-item">
                     <div class="detail-value" id="audioVAD">0%</div>
                     <div class="detail-label">Voice Activity</div>
                   </div>
                   <div class="detail-item">
-                    <div class="detail-value" id="audioRMS">-∞</div>
-                    <div class="detail-label">RMS Level</div>
+                    <div class="detail-value" id="audioRMS">— dBFS</div>
+                    <div class="detail-label" title="Digital input level relative to full scale. Negative dBFS values are expected.">Input dBFS</div>
                   </div>
                   <div class="detail-item">
                     <div class="detail-value" id="audioScoreLive">--</div>
@@ -223,6 +228,7 @@
               </div>
             </div>
             <div class="card-body">
+              <p class="live-result-note hidden" id="liveResultNote" role="status" aria-live="polite"></p>
               <div class="dual-score">
                 <div class="score-panel">
                   <div class="score-panel-label">Video Score</div>
@@ -284,7 +290,7 @@
             <span>UNMASKD Live</span>
           </div>
           <nav class="footer-links">
-            <a href="/" class="footer-link">Dashboard</a>
+            <a href="/" class="footer-link">Evidence desk</a>
             <a href="/privacy.html" class="footer-link">Privacy</a>
             <a href="/terms.html" class="footer-link">Terms</a>
           </nav>
@@ -310,6 +316,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/js/live.js?v=20261130.4"></script>
+  <script type="module" src="/static/js/live.js?v=20261201.3"></script>
 </body>
 </html>

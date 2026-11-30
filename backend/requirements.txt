@@ -10,4 +10,4 @@ torchvision>=0.20.0
 transformers>=4.47.1,<4.50
 accelerate>=1.2.1
 soundfile==0.12.1
-slowapi==0.1.9
+slowapi==0.1.9imageio-ffmpeg==0.8.1

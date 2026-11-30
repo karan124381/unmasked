@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import subprocess
+import shutil
 import tempfile
 import threading
 import time
@@ -29,6 +30,11 @@ try:
     from transformers import pipeline
 except ImportError:
     pipeline = None
+
+try:
+    import imageio_ffmpeg
+except ImportError:
+    imageio_ffmpeg = None
 
 from face_detection import get_face_detector, aligned_face, download_yunet_model, validate_model_exists
 
@@ -95,14 +101,22 @@ app = FastAPI(title="Unmaskd Detection API", version="0.3.0")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+def allowed_origins():
+    configured = [origin.strip().rstrip("/") for origin in os.getenv("ALLOWED_ORIGINS", "").split(",") if origin.strip()]
+    deployed = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    return list(dict.fromkeys(configured + ([deployed] if deployed else [])))
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in os.getenv("ALLOWED_ORIGINS", "").split(",") if origin.strip()],
+    allow_origins=allowed_origins(),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 app.mount("/static", StaticFiles(directory=str(ROOT_DIR / "static")), name="static")
+
+NEXT_STATIC = ROOT_DIR / "frontend" / "out" / "_next" / "static"
+if NEXT_STATIC.is_dir():
+    app.mount("/_next/static", StaticFiles(directory=str(NEXT_STATIC)), name="next-static")
 
 @app.middleware("http")
 async def add_request_id(request: Request, call_next):
@@ -227,8 +241,11 @@ def fake_probability(predictions):
 
 
 def run_ffmpeg_extract_audio(src: str, dst: str):
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe() if imageio_ffmpeg else shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg is unavailable. Install the backend requirements or add FFmpeg to PATH.")
     result = subprocess.run(
-        ["ffmpeg", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", dst],
+        [ffmpeg, "-y", "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", dst],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60,
     )
     if result.returncode != 0:
@@ -523,7 +540,9 @@ def model_confidence(scores):
 
 @app.get("/")
 def root():
-    frontend = ROOT_DIR / "index.html"
+    frontend = ROOT_DIR / "frontend" / "out" / "index.html"
+    if not frontend.is_file():
+        frontend = ROOT_DIR / "index.html"
     if frontend.exists():
         return FileResponse(frontend)
     return {"service": "Unmaskd Detection API", "status": "ok", "live_ws": "/live"}

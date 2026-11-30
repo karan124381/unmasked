@@ -41,7 +41,7 @@ from typing import Deque, List, Optional
 import numpy as np
 from fastapi import WebSocket, WebSocketDisconnect
 
-from main import analyze_audio, analyze_video, get_face_detector_instance
+from main import analyze_audio, analyze_video, get_face_detector_instance, run_ffmpeg_extract_audio
 
 logger = logging.getLogger("unmaskd.live")
 
@@ -56,8 +56,11 @@ LIVE_ALERT_THRESHOLD = float(os.getenv("LIVE_ALERT_THRESHOLD", "0.75"))
 class LiveWindow:
     window_id: int
     timestamp: float
+    media_path: Optional[str] = None
     video_path: Optional[str] = None
     audio_path: Optional[str] = None
+    has_video: bool = True
+    has_audio: bool = False
     video_result: Optional[dict] = None
     audio_result: Optional[dict] = None
     combined_score: Optional[float] = None
@@ -132,11 +135,22 @@ async def _process_window(
     try:
         async with semaphore:
             try:
-                if window.video_path and Path(window.video_path).is_file():
-                    window.video_result = await asyncio.to_thread(analyze_video, window.video_path)
+                if window.has_video and window.media_path and Path(window.media_path).is_file():
+                    try:
+                        window.video_result = await asyncio.to_thread(analyze_video, window.media_path)
+                    except Exception:
+                        logger.exception("Live video analysis failed for window %s", window.window_id)
+                        window.video_result = {"error": "video analysis failed"}
 
-                if window.audio_path and Path(window.audio_path).is_file():
-                    window.audio_result = await asyncio.to_thread(analyze_audio, window.audio_path)
+                if window.has_audio and window.media_path and Path(window.media_path).is_file():
+                    try:
+                        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as audio_file:
+                            window.audio_path = audio_file.name
+                        await asyncio.to_thread(run_ffmpeg_extract_audio, window.media_path, window.audio_path)
+                        window.audio_result = await asyncio.to_thread(analyze_audio, window.audio_path)
+                    except Exception:
+                        logger.exception("Live audio analysis failed for window %s", window.window_id)
+                        window.audio_result = {"error": "audio analysis failed"}
 
                 video_score = window.video_result.get("fake_probability") if window.video_result else None
                 audio_score = window.audio_result.get("fake_probability") if window.audio_result else None
@@ -154,7 +168,7 @@ async def _process_window(
                 logger.exception("Live window %s failed", window.window_id)
                 window.video_result = {"error": "analysis failed"}
     finally:
-        for path in (window.video_path, window.audio_path):
+        for path in (window.media_path, window.video_path, window.audio_path):
             if path:
                 Path(path).unlink(missing_ok=True)
         await completed.put(window)
@@ -162,7 +176,10 @@ async def _process_window(
 
 async def live_socket(websocket: WebSocket) -> None:
     origin = websocket.headers.get("origin")
-    allowed_origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+    allowed_origins = [o.strip().rstrip("/") for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+    deployed_origin = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if deployed_origin and deployed_origin not in allowed_origins:
+        allowed_origins.append(deployed_origin)
     if allowed_origins and origin and origin not in allowed_origins:
         await websocket.close(code=4003, reason="Origin not allowed")
         return
@@ -174,6 +191,8 @@ async def live_socket(websocket: WebSocket) -> None:
     completed: "asyncio.Queue[LiveWindow]" = asyncio.Queue()
     pending: List[asyncio.Task] = []
     window_id = 0
+    next_has_video = True
+    next_has_audio = False
 
     try:
         face_detector = get_face_detector_instance()
@@ -198,10 +217,18 @@ async def live_socket(websocket: WebSocket) -> None:
             "timestamp": round(window.timestamp - session.start_time, 2),
             "video_score": video_result.get("fake_probability"),
             "audio_score": audio_result.get("fake_probability"),
+            "audio_confidence": (audio_result.get("confidence") or {}).get("score"),
             "combined_score": window.combined_score,
-            "confidence": (video_result.get("confidence") or {}).get("score"),
+            "video_error": video_result.get("error"),
+            "audio_error": audio_result.get("error"),
+            "confidence": (
+                (video_result.get("confidence") or audio_result.get("confidence") or {}).get("score")
+            ),
             "alert": window.alert,
-            "face_detected": bool(video_result.get("frames_with_faces")),
+            "face_detected": (
+                bool(video_result.get("frames_with_faces"))
+                if video_result.get("frames_with_faces") is not None else None
+            ),
             "note": "Realtime estimate based on rolling windows. Not proof of authenticity.",
         })
         if window.alert:
@@ -248,6 +275,12 @@ async def live_socket(websocket: WebSocket) -> None:
                 if msg_type == "stop":
                     await websocket.send_json({"type": "stopped"})
                     break
+                if msg_type == "window":
+                    next_has_video = bool(payload.get("has_video", True))
+                    next_has_audio = bool(payload.get("has_audio", False))
+                    if not next_has_video and not next_has_audio:
+                        await websocket.send_json({"type": "error", "message": "A live window must contain video or audio"})
+                    continue
                 if msg_type == "config":
                     if "alert_threshold" in payload:
                         try:
@@ -274,10 +307,16 @@ async def live_socket(websocket: WebSocket) -> None:
                 continue
 
             window_id += 1
-            window = LiveWindow(window_id=window_id, timestamp=time.time())
+            window = LiveWindow(
+                window_id=window_id,
+                timestamp=time.time(),
+                has_video=next_has_video,
+                has_audio=next_has_audio,
+            )
+            next_has_video, next_has_audio = True, False
             with tempfile.NamedTemporaryFile(suffix=".webm", delete=False) as tmp:
                 tmp.write(chunk)
-                window.video_path = tmp.name
+                window.media_path = tmp.name
 
             pending.append(asyncio.create_task(
                 _process_window(session, window, semaphore, completed)
@@ -286,6 +325,8 @@ async def live_socket(websocket: WebSocket) -> None:
                 "type": "window_queued",
                 "window": window_id,
                 "queue_depth": len(pending),
+                "has_video": window.has_video,
+                "has_audio": window.has_audio,
             })
 
     except WebSocketDisconnect:
@@ -313,7 +354,7 @@ async def live_socket(websocket: WebSocket) -> None:
             await pump_task
 
         for window in session.windows:
-            for path in (window.video_path, window.audio_path):
+            for path in (window.media_path, window.video_path, window.audio_path):
                 if path:
                     Path(path).unlink(missing_ok=True)
 

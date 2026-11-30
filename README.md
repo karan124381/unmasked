@@ -83,8 +83,8 @@ python -m uvicorn main:app --host 127.0.0.1 --port 8000
 
 Open <http://127.0.0.1:8000>.
 
-`ffmpeg` must be on `PATH` for audio extraction from video files. The YuNet model
-downloads on first startup; set `UNMASKD_SKIP_MODEL_DOWNLOAD=1` to run without it
+Audio extraction uses the bundled FFmpeg installed with backend requirements, or a
+system `ffmpeg` on `PATH`. The YuNet model downloads on first startup; set `UNMASKD_SKIP_MODEL_DOWNLOAD=1` to run without it
 (face alignment is then disabled and full frames are used).
 
 ### Configuration

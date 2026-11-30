@@ -10,6 +10,11 @@ import { API_BASE } from './api.js';
 // ============================================
 const state = {
   ws: null,
+  mediaRecorder: null,
+  recordingTimer: null,
+  sessionRequested: false,
+  sessionStopping: false,
+  windowSeconds: 3,
   videoStream: null,
   audioStream: null,
   screenStream: null,
@@ -76,9 +81,9 @@ function bindEvents() {
   $('#btnNewSession')?.addEventListener('click', newSession);
 
   // Settings
-  $('#toggleAudioAnalysis')?.addEventListener('change', e => { state.settings.audioEnabled = e.target.checked; });
-  $('#toggleFaceBoxes')?.addEventListener('change', e => { state.settings.faceBoxesEnabled = e.target.checked; updateFaceBoxesVisibility(); });
-  $('#toggleAlerts')?.addEventListener('change', e => { state.settings.alertsEnabled = e.target.checked; });
+  $('#toggleAudioAnalysis')?.addEventListener('change', e => { state.settings.audioEnabled = e.currentTarget.checked; syncSettingSwitch(e.currentTarget); saveSettings(); });
+  $('#toggleFaceBoxes')?.addEventListener('change', e => { state.settings.faceBoxesEnabled = e.currentTarget.checked; syncSettingSwitch(e.currentTarget); updateFaceBoxesVisibility(); saveSettings(); });
+  $('#toggleAlerts')?.addEventListener('change', e => { state.settings.alertsEnabled = e.currentTarget.checked; syncSettingSwitch(e.currentTarget); saveSettings(); });
 
   // Timeline
   $('#btnClearTimeline')?.addEventListener('click', () => { $('#detectionTimeline').innerHTML = ''; });
@@ -87,6 +92,10 @@ function bindEvents() {
   $('#modalClose')?.addEventListener('click', closeModal);
   $('#modalCancel')?.addEventListener('click', closeModal);
   $('#modalOverlay')?.addEventListener('click', e => { if (e.target === $('#modalOverlay')) closeModal(); });
+}
+
+function syncSettingSwitch(input) {
+  input.nextElementSibling?.setAttribute("aria-checked", String(input.checked));
 }
 
 function loadSettings() {
@@ -118,41 +127,36 @@ function saveSettings() {
 function updateUI(status) {
   const isConnected = status === 'connected' || status === 'session_active';
   const isSession = status === 'session_active';
+  const hasVideo = Boolean(state.videoStream || state.screenStream);
+  const hasAudio = Boolean(state.audioStream);
 
-  // Video status
-  $('#videoFeedStatus').textContent = isConnected ? 'Active' : 'Waiting';
-  $('#videoFeedStatus').className = `badge ${isConnected ? 'badge-success' : 'badge-muted'}`;
-  $('#audioFeedStatus').textContent = isConnected ? 'Active' : 'Waiting';
-  $('#audioFeedStatus').className = `badge ${isConnected ? 'badge-purple' : 'badge-muted'}`;
-
-  // Connection status
-  $('#connectionStatus').textContent = isConnected ? 'Connected' : 'Disconnected';
+  $('#videoFeedStatus').textContent = hasVideo ? (isSession ? 'Sampling' : 'Ready') : 'Waiting';
+  $('#videoFeedStatus').className = `badge ${hasVideo ? 'badge-success' : 'badge-muted'}`;
+  $('#audioFeedStatus').textContent = hasAudio ? (isSession ? 'Sampling' : 'Ready') : 'Waiting';
+  $('#audioFeedStatus').className = `badge ${hasAudio ? 'badge-success' : 'badge-muted'}`;
+  $('#connectionStatus').textContent = isSession ? 'Analyzing' : isConnected ? 'Inputs ready' : 'Disconnected';
   $('#connectionStatus').className = `badge ${isConnected ? 'badge-success' : 'badge-muted'}`;
 
-  // Buttons
-  $('#btnCamera').disabled = isConnected;
-  $('#btnScreen').disabled = isConnected;
-  $('#btnStopVideo').disabled = !isConnected;
-  $('#btnMic').disabled = isConnected;
-  $('#btnStartAudio').disabled = isConnected;
-  $('#btnStopMic').disabled = !isConnected;
-  $('#btnStopAudio').disabled = !isConnected;
-
-  $('#sidebarStart').disabled = isSession;
+  $('#btnCamera').disabled = isSession || hasVideo;
+  $('#btnScreen').disabled = isSession || hasVideo;
+  $('#btnStopVideo').disabled = !hasVideo;
+  $('#btnMic').disabled = isSession || hasAudio;
+  $('#btnStartAudio').disabled = isSession || hasAudio;
+  $('#btnStopMic').disabled = !hasAudio;
+  $('#btnStopAudio').disabled = !hasAudio;
+  $('#sidebarStart').disabled = isSession || (!hasVideo && !hasAudio);
+  $('#headerStartBtn').disabled = isSession || (!hasVideo && !hasAudio);
   $('#sidebarStop').disabled = !isSession;
-  $('#headerStartBtn').disabled = isSession;
   $('#headerStopBtn').disabled = !isSession;
 
-  // Page subtitle
   if (isSession) {
-    $('#pageSubtitle').textContent = `Session active — ${formatDuration((Date.now() - state.sessionStartTime) / 1000)}`;
+    $('#pageSubtitle').textContent = `Session active — ${formatDuration((Date.now() - state.sessionStartTime) / 1000)} · first result follows the next ${state.windowSeconds}s sample`;
   } else if (isConnected) {
-    $('#pageSubtitle').textContent = 'Inputs connected — Click "Start Session" to begin analysis';
+    $('#pageSubtitle').textContent = 'Inputs connected. Start a session to send short samples for analysis.';
   } else {
-    $('#pageSubtitle').textContent = 'Configure inputs and start real-time deepfake detection';
+    $('#pageSubtitle').textContent = 'Choose an input to begin a live review. Results are model signals, not proof.';
   }
 
-  // Session timer
   if (isSession && !state.sessionTimer) {
     state.sessionStartTime = Date.now();
     state.sessionTimer = setInterval(updateSessionDuration, 1000);
@@ -176,49 +180,49 @@ function updateSessionDuration() {
 // ============================================
 async function startVideo(type) {
   try {
-    const constraints = type === 'screen'
-      ? { video: { cursor: 'always' }, audio: false }
-      : { video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false };
+    const stream = type === 'screen'
+      ? await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'always' }, audio: false })
+      : await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
 
-    const stream = await navigator.mediaDevices.getUserMedia(constraints);
-    state.videoStream = stream;
-
+    if (type === 'screen') state.screenStream = stream;
+    else state.videoStream = stream;
     state.videoMedia = $('#videoMedia');
     state.videoMedia.srcObject = stream;
-
     $('#videoOverlay').style.display = 'none';
-    $('#videoDetections').style.display = 'block';
-
+    $('#videoDetections').style.display = state.settings.faceBoxesEnabled ? 'block' : 'none';
     await state.videoMedia.play();
+    stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+      if (type === 'screen') state.screenStream = null;
+      else state.videoStream = null;
+      if (!state.videoStream && !state.screenStream) {
+        $('#videoMedia').srcObject = null;
+        $('#videoOverlay').style.display = 'flex';
+        $('#videoDetections').style.display = 'none';
+        if (state.sessionRequested && !state.audioStream) stopSession();
+        else updateUI(state.sessionRequested ? 'session_active' : state.audioStream ? 'connected' : 'disconnected');
+      }
+    }, { once: true });
 
-    connectWebSocket();
-    updateUI('connected');
-    showToast('Video Started', `${type === 'screen' ? 'Screen share' : 'Camera'} active`, 'success');
+    updateUI(state.sessionRequested ? 'session_active' : 'connected');
+    showToast(type === 'screen' ? 'Screen ready' : 'Camera ready', 'Start a session when you are ready to analyze.', 'success');
   } catch (e) {
-    if (e.name === 'NotAllowedError') {
-      showToast('Permission Denied', 'Camera/screen access was denied', 'danger');
-    } else if (e.name === 'NotFoundError') {
-      showToast('No Device', 'No camera or screen available', 'danger');
-    } else {
-      showToast('Video Error', e.message, 'danger');
-    }
+    if (e.name === 'NotAllowedError') showToast('Permission denied', 'Camera or screen access was denied.', 'danger');
+    else if (e.name === 'NotFoundError') showToast('No device', 'No camera or screen is available.', 'danger');
+    else showToast('Video error', e.message, 'danger');
   }
 }
 
 function stopVideo() {
-  if (state.videoStream) {
-    state.videoStream.getTracks().forEach(t => t.stop());
-    state.videoStream = null;
-  }
-  if (state.videoMedia) {
-    state.videoMedia.srcObject = null;
-  }
+  const streams = [state.videoStream, state.screenStream].filter(Boolean);
+  state.videoStream = null;
+  state.screenStream = null;
+  streams.forEach(stream => stream.getTracks().forEach(track => track.stop()));
+  if (state.videoMedia) state.videoMedia.srcObject = null;
   $('#videoOverlay').style.display = 'flex';
   $('#videoDetections').style.display = 'none';
-
-  disconnectWebSocket();
-  updateUI('disconnected');
-  showToast('Video Stopped', 'Video feed disconnected', 'info');
+  if (state.sessionRequested && !state.audioStream) stopSession();
+  else updateUI(state.sessionRequested ? 'session_active' : state.audioStream ? 'connected' : 'disconnected');
+  showToast('Video stopped', 'Video input disconnected.', 'info');
 }
 
 // ============================================
@@ -231,74 +235,118 @@ async function startAudio() {
       video: false
     });
     state.audioStream = stream;
-
-    // Web Audio API for visualization
     state.audioContext = new AudioContext();
+    await state.audioContext.resume();
     const source = state.audioContext.createMediaStreamSource(stream);
     state.audioAnalyser = state.audioContext.createAnalyser();
-    state.audioAnalyser.fftSize = 256;
+    state.audioAnalyser.fftSize = 2048;
     source.connect(state.audioAnalyser);
-
-    $('#audioFeedStatus').textContent = 'Active';
-    $('#audioFeedStatus').className = 'badge badge-purple';
-
+    stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+      if (state.audioStream === stream) stopAudio();
+    }, { once: true });
     animateAudioLevel();
-    showToast('Audio Started', 'Microphone active', 'success');
+    updateUI(state.sessionRequested ? 'session_active' : 'connected');
+    showToast('Microphone ready', 'Start a session when you are ready to analyze.', 'success');
   } catch (e) {
-    if (e.name === 'NotAllowedError') {
-      showToast('Permission Denied', 'Microphone access was denied', 'danger');
-    } else {
-      showToast('Audio Error', e.message, 'danger');
-    }
+    if (e.name === 'NotAllowedError') showToast('Permission denied', 'Microphone access was denied.', 'danger');
+    else showToast('Audio error', e.message, 'danger');
   }
 }
 
 function stopAudio() {
-  if (state.audioStream) {
-    state.audioStream.getTracks().forEach(t => t.stop());
-    state.audioStream = null;
-  }
+  if (state.sessionRequested) stopSession();
+  if (state.audioStream) state.audioStream.getTracks().forEach(track => track.stop());
+  state.audioStream = null;
   if (state.audioContext) {
     state.audioContext.close();
     state.audioContext = null;
     state.audioAnalyser = null;
   }
   cancelAnimationFrame(state.animationFrameId);
-
   $('#audioFeedStatus').textContent = 'Waiting';
   $('#audioFeedStatus').className = 'badge badge-muted';
   $('#audioLevelBar').style.width = '0%';
-  $('#audioLevelText').textContent = '-60 dB';
+  $('#audioLevelText').textContent = '— dBFS';
   $('#audioVAD').textContent = '0%';
-  $('#audioRMS').textContent = '-∞';
+  $('#audioRMS').textContent = '— dBFS';
   $('#audioScoreLive').textContent = '--';
   $('#audioConfidenceLive').textContent = '--';
-
-  showToast('Audio Stopped', 'Microphone disconnected', 'info');
+  updateUI(state.videoStream || state.screenStream ? 'connected' : 'disconnected');
+  showToast('Audio stopped', 'Microphone disconnected.', 'info');
 }
 
 function animateAudioLevel() {
   if (!state.audioAnalyser) return;
-
-  const dataArray = new Uint8Array(state.audioAnalyser.frequencyBinCount);
-  state.audioAnalyser.getByteFrequencyData(dataArray);
-
-  // Calculate RMS
-  let sum = 0;
-  for (let i = 0; i < dataArray.length; i++) sum += dataArray[i] * dataArray[i];
-  const rms = Math.sqrt(sum / dataArray.length);
-  const db = rms > 0 ? 20 * Math.log10(rms / 255) : -60;
-
-  const levelPercent = Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+  const samples = new Float32Array(state.audioAnalyser.fftSize);
+  state.audioAnalyser.getFloatTimeDomainData(samples);
+  let sumSquares = 0;
+  for (const sample of samples) sumSquares += sample * sample;
+  const rms = Math.sqrt(sumSquares / samples.length);
+  const dbfs = Math.max(-60, Math.min(0, 20 * Math.log10(Math.max(rms, 1e-6))));
+  const levelPercent = Math.max(0, Math.min(100, ((dbfs + 60) / 60) * 100));
   $('#audioLevelBar').style.width = `${levelPercent}%`;
-  $('#audioLevelText').textContent = `${db.toFixed(0)} dB`;
-
-  // Voice activity detection
-  const vad = db > -40 ? 100 : db > -50 ? 50 : 0;
-  $('#audioVAD').textContent = `${vad}%`;
-  $('#audioRMS').textContent = `${db.toFixed(0)} dB`;
-
+  const reading = `${dbfs.toFixed(0)} dBFS`;
+  $('#audioLevelText').textContent = reading;
+  $('#audioRMS').textContent = reading;
+  $('#audioVAD').textContent = dbfs > -38 ? 'Active' : dbfs > -50 ? 'Low' : 'Quiet';
   state.animationFrameId = requestAnimationFrame(animateAudioLevel);
+}
+
+function currentCaptureTracks() {
+  const videoStream = state.screenStream || state.videoStream;
+  const tracks = videoStream ? videoStream.getVideoTracks().filter(track => track.readyState === 'live') : [];
+  if (state.audioStream && state.settings.audioEnabled) {
+    tracks.push(...state.audioStream.getAudioTracks().filter(track => track.readyState === 'live'));
+  }
+  return tracks;
+}
+
+function startCaptureWindow() {
+  if (!state.sessionRequested || state.mediaRecorder || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+  const tracks = currentCaptureTracks();
+  if (!tracks.length) {
+    showToast('No active input', 'Choose a camera, screen, or microphone before starting.', 'warning');
+    stopSession();
+    return;
+  }
+  const hasVideo = tracks.some(track => track.kind === 'video');
+  const hasAudio = tracks.some(track => track.kind === 'audio');
+  const stream = new MediaStream(tracks);
+  const candidates = hasVideo
+    ? ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm']
+    : ['audio/webm;codecs=opus', 'audio/webm'];
+  const mimeType = candidates.find(type => MediaRecorder.isTypeSupported(type));
+  let recorder;
+  try {
+    recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  } catch (e) {
+    showToast('Recording unavailable', 'This browser cannot create a supported WebM sample.', 'danger');
+    stopSession();
+    return;
+  }
+  const chunks = [];
+  state.mediaRecorder = recorder;
+  recorder.ondataavailable = event => { if (event.data?.size) chunks.push(event.data); };
+  recorder.onerror = () => showToast('Capture error', 'The current media sample could not be recorded.', 'danger');
+  recorder.onstop = () => {
+    clearTimeout(state.recordingTimer);
+    state.recordingTimer = null;
+    if (state.mediaRecorder === recorder) state.mediaRecorder = null;
+    const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || 'video/webm' });
+    if (blob.size && state.ws?.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: 'window', has_video: hasVideo, has_audio: hasAudio }));
+      state.ws.send(blob);
+    }
+    if (state.sessionRequested) {
+      state.recordingTimer = setTimeout(startCaptureWindow, 120);
+    } else if (state.ws?.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: 'stop' }));
+    }
+  };
+  recorder.start();
+  state.recordingTimer = setTimeout(() => {
+    if (recorder.state === 'recording') recorder.stop();
+  }, Math.max(1000, state.windowSeconds * 1000));
 }
 
 // ============================================
@@ -312,7 +360,11 @@ function connectWebSocket() {
 
   state.ws.onopen = () => {
     state.reconnectAttempts = 0;
-    state.ws.send(JSON.stringify({ type: 'start', window_seconds: 3 }));
+    if (!state.sessionRequested) {
+      state.ws.send(JSON.stringify({ type: 'stop' }));
+      return;
+    }
+    state.ws.send(JSON.stringify({ type: 'start', window_seconds: state.windowSeconds }));
     state.ws.send(JSON.stringify({ type: 'config', alert_threshold: state.settings.alertThreshold }));
   };
 
@@ -333,10 +385,21 @@ function connectWebSocket() {
   };
 
   state.ws.onclose = () => {
-    console.log('WS closed');
-    if (state.videoStream && state.reconnectAttempts < state.maxReconnectAttempts) {
+    if (state.mediaRecorder?.state === 'recording') {
+      state.mediaRecorder.onstop = null;
+      state.mediaRecorder.stop();
+      state.mediaRecorder = null;
+    }
+    clearTimeout(state.recordingTimer);
+    state.recordingTimer = null;
+    if (state.sessionRequested && state.reconnectAttempts < state.maxReconnectAttempts) {
       state.reconnectAttempts++;
-      setTimeout(connectWebSocket, 3000 * state.reconnectAttempts);
+      setTimeout(connectWebSocket, 1500 * state.reconnectAttempts);
+    } else if (state.sessionRequested) {
+      state.sessionRequested = false;
+      state.sessionStopping = false;
+      updateUI(state.videoStream || state.screenStream || state.audioStream ? 'connected' : 'disconnected');
+      showToast('Live connection lost', 'Could not reconnect to the analysis service.', 'danger');
     }
   };
 }
@@ -351,8 +414,13 @@ function disconnectWebSocket() {
 function handleWSMessage(msg) {
   switch (msg.type) {
     case 'ready':
+      state.windowSeconds = Number(msg.config?.window_seconds) || state.windowSeconds;
+      if (state.sessionRequested) startCaptureWindow();
       break;
     case 'window_queued':
+      if (msg.has_video) $('#videoWindowCount').textContent = `Queued: ${msg.window}`;
+      if (msg.has_audio) $('#audioWindowCount').textContent = `Queued: ${msg.window}`;
+      $('#combinedWindowCount').textContent = `Queued: ${msg.window}`;
       break;
     case 'result':
       handleResult(msg);
@@ -371,19 +439,31 @@ function handleWSMessage(msg) {
 
 function handleResult(msg) {
   const { window: windowNum, video_score, audio_score, combined_score, alert, face_detected, confidence } = msg;
+  const resultNote = $('#liveResultNote');
+  const noteParts = [];
+  if (msg.video_error) noteParts.push('Video sample received, but the video model could not analyze it.');
+  if (msg.audio_error) noteParts.push('Audio sample received, but the audio model could not analyze it. Check the backend audio and FFmpeg setup.');
+  if (video_score == null && audio_score == null && !noteParts.length) noteParts.push('This window produced no model scores. Check that a compatible model is available on the server.');
+  resultNote.textContent = noteParts.join(' ');
+  resultNote.classList.toggle('hidden', noteParts.length === 0);
 
-  // Video score
-  if (video_score !== null && video_score !== undefined) {
+  // Show each window independently and clear stale scores when a model is unavailable.
+  if (typeof video_score === 'number' && Number.isFinite(video_score)) {
     $('#scoreVideo').textContent = formatPercent(video_score);
     $('#fillVideo').style.width = `${video_score * 100}%`;
     $('#videoWindowCount').textContent = `Window: ${windowNum}`;
+  } else {
+    $('#scoreVideo').textContent = '--';
+    $('#fillVideo').style.width = '0%';
   }
 
-  // Audio score
-  if (audio_score !== null && audio_score !== undefined) {
+  if (typeof audio_score === 'number' && Number.isFinite(audio_score)) {
     $('#scoreAudio').textContent = formatPercent(audio_score);
     $('#fillAudio').style.width = `${audio_score * 100}%`;
     $('#audioWindowCount').textContent = `Window: ${windowNum}`;
+  } else {
+    $('#scoreAudio').textContent = '--';
+    $('#fillAudio').style.width = '0%';
   }
 
   // Combined score
@@ -399,15 +479,17 @@ function handleResult(msg) {
     $('#fillSessionAvg').style.width = `${avg * 100}%`;
   }
 
-  // Confidence
-  if (confidence !== null && confidence !== undefined) {
-    $('#audioScoreLive').textContent = formatPercent(combined_score || video_score || 0);
-    $('#audioConfidenceLive').textContent = `${confidence.toFixed(1)}%`;
-  }
+  // Keep the audio monitor tied to the audio model, never the combined/video score.
+  $('#audioScoreLive').textContent = typeof audio_score === 'number' && Number.isFinite(audio_score)
+    ? formatPercent(audio_score)
+    : (msg.audio_error ? 'Unavailable' : '--');
+  $('#audioConfidenceLive').textContent = typeof msg.audio_confidence === 'number' && Number.isFinite(msg.audio_confidence)
+    ? `${msg.audio_confidence.toFixed(1)}%`
+    : '--';
 
   // Face detection indicator
-  if (face_detected !== undefined) {
-    $('#videoFeedStatus').textContent = face_detected ? 'Face Detected' : 'No Face';
+  if (face_detected !== undefined && face_detected !== null) {
+    $('#videoFeedStatus').textContent = face_detected ? 'Face detected' : 'No face found';
     $('#videoFeedStatus').className = `badge ${face_detected ? 'badge-success' : 'badge-warning'}`;
   }
 
@@ -480,8 +562,14 @@ function handleAlert(msg) {
 }
 
 function handleSessionEnd(msg) {
+  state.sessionRequested = false;
+  state.sessionStopping = false;
+  state.mediaRecorder = null;
+  clearTimeout(state.recordingTimer);
+  state.recordingTimer = null;
+  updateUI(state.videoStream || state.screenStream || state.audioStream ? 'connected' : 'disconnected');
   const summary = msg.summary;
-  showSessionSummary(summary);
+  if (summary?.total_windows) showSessionSummary(summary);
 }
 
 function showSessionSummary(summary) {
@@ -560,18 +648,34 @@ function saveSessionToHistory(summary) {
 }
 
 function startSession() {
-  if (!state.videoStream && !state.audioStream) {
-    showToast('No Input', 'Start camera, screen share, or microphone first.', 'warning');
+  if (!state.videoStream && !state.screenStream && !state.audioStream) {
+    showToast('No input', 'Start camera, screen share, or microphone first.', 'warning');
     return;
   }
+  if (state.sessionRequested) return;
+  state.sessionRequested = true;
+  state.sessionStopping = false;
+  state.sessionData = { windows: [], videoScores: [], audioScores: [], combinedScores: [], alerts: [] };
+  state.sessionStartTime = Date.now();
+  $('#detectionTimeline').innerHTML = '';
+  $('#liveResultNote').classList.add('hidden');
+  $('#sessionSummaryCard').classList.add('hidden');
   updateUI('session_active');
-  showToast('Session Started', 'Real-time analysis active', 'success');
+  connectWebSocket();
+  showToast('Session started', 'A model result will appear after the first sample is analyzed.', 'success');
 }
 
 function stopSession() {
-  if (state.ws) {
+  if (!state.sessionRequested) return;
+  state.sessionRequested = false;
+  state.sessionStopping = true;
+  if (state.recordingTimer) clearTimeout(state.recordingTimer);
+  if (state.mediaRecorder?.state === 'recording') {
+    state.mediaRecorder.stop();
+  } else if (state.ws?.readyState === WebSocket.OPEN) {
     state.ws.send(JSON.stringify({ type: 'stop' }));
   }
+  updateUI(state.videoStream || state.screenStream || state.audioStream ? 'connected' : 'disconnected');
 }
 
 function newSession() {

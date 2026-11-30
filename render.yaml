@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: unmaskd
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: MAX_CONCURRENT_INFERENCE
+        value: "1"
+      - key: ALLOWED_ORIGINS
+        value: ""
