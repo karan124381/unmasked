@@ -7,11 +7,16 @@ import { API_BASE, analyzeFile, checkHealth, fetchMetrics, ApiError } from './ap
 import { loadHistory, saveHistory, clearHistory } from './store.js';
 
 // Chart.js is optional: charts degrade gracefully when the CDN is unreachable.
+// The import is time-boxed so a slow network can never stall the page.
 let ChartClass = null;
+const CHART_TIMEOUT_MS = 4000;
 async function getChart() {
   if (ChartClass) return ChartClass;
   try {
-    const mod = await import('https://cdn.jsdelivr.net/npm/chart.js@4.4.1/+esm');
+    const mod = await Promise.race([
+      import('https://cdn.jsdelivr.net/npm/chart.js@4.4.1/+esm'),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('chart timeout')), CHART_TIMEOUT_MS)),
+    ]);
     ChartClass = mod.Chart;
   } catch (error) {
     console.warn('Chart.js unavailable, charts disabled', error);
@@ -1147,7 +1152,7 @@ function addTimelineEntry(entry) {
   timeline.insertBefore(item, timeline.firstChild);
 
   // Limit timeline entries
-  while (timeline.children.length > 50) timeline.removeChild(timeline.lastChild);
+  for (let i = 0; i < 200 && timeline.children.length > 50; i++) timeline.removeChild(timeline.lastChild);
 }
 
 function handleLiveAlert(msg) {

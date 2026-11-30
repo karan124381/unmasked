@@ -467,7 +467,7 @@ function addTimelineEntry(entry) {
   timeline.insertBefore(item, timeline.firstChild);
 
   // Limit entries
-  while (timeline.children.length > 50) timeline.removeChild(timeline.lastChild);
+  for (let i = 0; i < 200 && timeline.children.length > 50; i++) timeline.removeChild(timeline.lastChild);
 }
 
 function handleAlert(msg) {
