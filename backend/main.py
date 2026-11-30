@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Optional, List
 
 import cv2
-import librosa
 import numpy as np
 import torch
 from fastapi import FastAPI, File, UploadFile, HTTPException, WebSocket, Request, Depends
@@ -26,10 +25,7 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
-try:
-    from transformers import pipeline
-except ImportError:
-    pipeline = None
+pipeline = None  # Loaded only if an enabled model actually needs it
 
 try:
     import imageio_ffmpeg
@@ -66,12 +62,16 @@ handler = logging.StreamHandler()
 handler.setFormatter(JSONFormatter())
 logging.basicConfig(level=log_level, handlers=[handler])
 
+# Avoid excessive per-operation thread pools on small CPU instances.
+torch.set_num_threads(max(1, int(os.getenv("TORCH_NUM_THREADS", "1"))))
+
 # Rate limiter
 limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
 
 AUDIO_MODEL = os.getenv("AUDIO_MODEL", "Hemgg/Deepfake-audio-detection")
 VIDEO_MODEL = os.getenv("VIDEO_MODEL", "Hemg/Deepfake-Detection")
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
+ENABLE_AUDIO_ANALYSIS = os.getenv("ENABLE_AUDIO_ANALYSIS", "true").strip().lower() in {"1", "true", "yes"}
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
 # Face detection model
@@ -176,13 +176,22 @@ LOCAL_VIDEO_MODEL = os.getenv(
 )
 
 
+def _load_hf_pipeline():
+    global pipeline
+    if pipeline is None:
+        try:
+            from transformers import pipeline as hf_pipeline
+        except ImportError as exc:
+            raise RuntimeError("Transformers is not installed") from exc
+        pipeline = hf_pipeline
+    return pipeline
+
+
 def get_audio_pipe():
     global _audio_pipe
     with _load_lock:
         if _audio_pipe is None:
-            if pipeline is None:
-                raise RuntimeError("Transformers is not installed")
-            _audio_pipe = pipeline("audio-classification", model=AUDIO_MODEL, device=0 if torch.cuda.is_available() else -1)
+            _audio_pipe = _load_hf_pipeline()("audio-classification", model=AUDIO_MODEL, device=0 if torch.cuda.is_available() else -1)
         return _audio_pipe
 
 
@@ -190,9 +199,7 @@ def get_video_pipe():
     global _video_pipe
     with _load_lock:
         if _video_pipe is None:
-            if pipeline is None:
-                raise RuntimeError("Transformers is not installed")
-            _video_pipe = pipeline("image-classification", model=VIDEO_MODEL, device=0 if torch.cuda.is_available() else -1)
+            _video_pipe = _load_hf_pipeline()("image-classification", model=VIDEO_MODEL, device=0 if torch.cuda.is_available() else -1)
         return _video_pipe
 
 
@@ -258,6 +265,8 @@ def run_ffmpeg_extract_audio(src: str, dst: str):
 
 
 def analyze_audio(path: str):
+    import librosa
+
     pipe = get_audio_pipe()
     y, sr = librosa.load(path, sr=16000, mono=True)
     if y.size == 0:
@@ -567,7 +576,8 @@ def health():
     return {
         "status": "healthy",
         "cuda": torch.cuda.is_available(),
-        "audio_model": AUDIO_MODEL,
+        "audio_model": AUDIO_MODEL if ENABLE_AUDIO_ANALYSIS else None,
+        "audio_analysis_enabled": ENABLE_AUDIO_ANALYSIS,
         "video_model": "local-efficientnet-b0" if has_checkpoint else VIDEO_MODEL,
         "face_detector": "yunet" if _face_detector is not None else "unavailable",
         "yunet_model_exists": validate_model_exists(YUNET_MODEL_PATH),
@@ -646,13 +656,16 @@ def _run_media_analysis(src: str, td: str, is_video: bool):
     try:
         if is_video:
             video_result = analyze_video(src)
-            audio_path = os.path.join(td, "audio.wav")
-            try:
-                run_ffmpeg_extract_audio(src, audio_path)
-                audio_result = analyze_audio(audio_path)
-            except Exception:
-                logger.exception("Audio analysis failed")
-                errors.append("Audio analysis unavailable for this file.")
+            if ENABLE_AUDIO_ANALYSIS:
+                audio_path = os.path.join(td, "audio.wav")
+                try:
+                    run_ffmpeg_extract_audio(src, audio_path)
+                    audio_result = analyze_audio(audio_path)
+                except Exception:
+                    logger.exception("Audio analysis failed")
+                    errors.append("Audio analysis unavailable for this file.")
+            else:
+                errors.append("Audio analysis is disabled on this low-memory hosting plan; video analysis is still available.")
         else:
             audio_result = analyze_audio(src)
     except Exception:
