@@ -53,6 +53,9 @@ class JSONFormatter(logging.Formatter):
             log_data["request_id"] = record.request_id
         if hasattr(record, 'client_ip'):
             log_data["client_ip"] = record.client_ip
+        for key in ("method", "path", "status_code", "duration_ms", "cf_ray"):
+            if hasattr(record, key):
+                log_data[key] = getattr(record, key)
         if record.exc_info:
             log_data["exception"] = self.formatException(record.exc_info)
         return json.dumps(log_data)
@@ -126,7 +129,7 @@ async def add_request_id(request: Request, call_next):
     start_time = time.time()
 
     # Log request
-    logger.info("Request started", extra={"request_id": request_id, "client_ip": request.state.client_ip, "method": request.method, "path": request.url.path})
+    logger.info("Request started", extra={"request_id": request_id, "client_ip": request.state.client_ip, "method": request.method, "path": request.url.path, "cf_ray": request.headers.get("cf-ray")})
 
     response = await call_next(request)
 
@@ -377,7 +380,7 @@ def analyze_video(path: str):
         fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
         frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         duration = frame_count / fps if frame_count else 0.0
-        target = min(16, max(4, int(duration) + 1))
+        target = min(8, max(4, int(duration / 2) + 1))
         indices = np.linspace(0, max(frame_count - 1, 0), target, dtype=int)
         scores, details = [], []
         frames_with_faces = 0
@@ -715,6 +718,7 @@ async def analyze(request: Request, file: UploadFile = File(...)):
     verdict = classify(overall) if conclusive else "inconclusive"
 
     return {
+        "request_id": request.state.request_id,
         "filename": filename,
         "verdict": verdict,
         "fake_probability": round(overall, 4) if overall is not None else None,
