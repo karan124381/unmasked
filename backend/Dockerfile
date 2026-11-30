@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfile1 libgl1 curl && rm -rf /var/lib/apt/lists/*
 
 # Download YuNet model
-RUN curl -fL https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx -o /app/backend/yunet.onnx
+RUN mkdir -p /app/backend && curl -fL https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx -o /app/backend/yunet.onnx
 
 # Mirror the repository layout so main.py's ROOT_DIR (backend/..) resolves to /app.
 WORKDIR /app
