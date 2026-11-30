@@ -777,3 +777,6 @@ kbd {
   word-break: break-word;
   box-shadow: var(--shadow-lg);
 }
+
+/* Keep dialogs and collapsed panels hidden until explicitly opened. */
+.hidden { display: none !important; }
