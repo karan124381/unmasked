@@ -150,6 +150,7 @@ _video_pipe = None
 _local_video_model = None
 _local_video_transform = None
 _local_video_class_to_idx = None
+_video_temperature = 1.0  # temperature scaling for calibration (1.0 = no scaling)
 
 LOCAL_VIDEO_MODEL = os.getenv(
     "LOCAL_VIDEO_MODEL",
@@ -328,6 +329,9 @@ def analyze_video(path: str):
                 weights = models.EfficientNet_B0_Weights.DEFAULT
                 _local_video_transform = weights.transforms()
                 _local_video_class_to_idx = checkpoint.get("class_to_idx", {"fake": 0, "real": 1})
+                # Load temperature calibration if present
+                calibration = checkpoint.get("calibration", {})
+                _video_temperature = float(calibration.get("temperature", 1.0))
                 _local_video_model = model
         pipe = None
     else:
@@ -393,6 +397,8 @@ def analyze_video(path: str):
                 tensor = _local_video_transform(pil_image).unsqueeze(0)
                 with torch.no_grad():
                     logits = _local_video_model(tensor)
+                    # Apply temperature scaling for calibrated probabilities
+                    logits = logits / _video_temperature
                     probabilities = torch.softmax(logits, dim=1)[0]
                 class_to_idx = _local_video_class_to_idx or {}
                 if "fake" not in class_to_idx or set(class_to_idx.values()) != {0, 1}:
@@ -525,14 +531,32 @@ def root():
 
 @app.get("/health")
 def health():
+    has_checkpoint = Path(LOCAL_VIDEO_MODEL).is_file()
+    calibration_info = {}
+    if has_checkpoint:
+        try:
+            checkpoint = torch.load(LOCAL_VIDEO_MODEL, map_location="cpu", weights_only=True)
+            calibration = checkpoint.get("calibration", {})
+            if calibration:
+                calibration_info = {
+                    "calibrated": True,
+                    "method": calibration.get("method", "temperature_scaling"),
+                    "temperature": calibration.get("temperature"),
+                }
+            else:
+                calibration_info = {"calibrated": False}
+        except Exception:
+            calibration_info = {"calibrated": False, "error": "failed to load"}
+
     return {
         "status": "healthy",
         "cuda": torch.cuda.is_available(),
         "audio_model": AUDIO_MODEL,
-        "video_model": "local-efficientnet-b0" if Path(LOCAL_VIDEO_MODEL).is_file() else VIDEO_MODEL,
+        "video_model": "local-efficientnet-b0" if has_checkpoint else VIDEO_MODEL,
         "face_detector": "yunet" if _face_detector is not None else "unavailable",
         "yunet_model_exists": validate_model_exists(YUNET_MODEL_PATH),
         "max_concurrent_inference": MAX_CONCURRENT_INFERENCE,
+        "calibration": calibration_info,
     }
 
 
