@@ -265,6 +265,11 @@ def main():
     checkpoint = torch.load(cfg.output_dir / "unmaskd_video_best.pt", map_location=device)
     model.load_state_dict(checkpoint["model_state_dict"])
     temperature = fit_temperature_scaling(model, val_loader, device, fake_idx)
+    checkpoint["calibration"] = {
+        "temperature": float(temperature),
+        "method": "temperature_scaling",
+    }
+    torch.save(checkpoint, cfg.output_dir / "unmaskd_video_best.pt")
 
     # Evaluate with calibrated temperature
     test_metrics, y_true, y_pred, y_prob, _ = evaluate(test_loader, temp=temperature)
