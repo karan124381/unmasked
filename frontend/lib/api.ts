@@ -107,7 +107,7 @@ export async function analyze(file: File, onProgress: (n: number) => void, signa
       const explanation = analysisFailed
         ? errors.join(" ") || "No usable video or audio score was returned. Try a different clip or check that the analysis models are available."
         : videoScore !== null
-          ? `Video analysis returned a model estimate from ${frameCount} sampled frames.${audioScore === null ? " Audio analysis was unavailable for this clip." : " Audio was also analyzed."}`
+          ? `Video analysis returned a model estimate from ${frameCount} sampled frames.${audioScore === null ? ` ${errors[0] || "Audio analysis was unavailable for this clip."}` : " Audio was also analyzed."}`
           : "Audio analysis returned a model estimate. Video analysis was unavailable for this clip.";
 
       resolve({
