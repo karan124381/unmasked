@@ -3,7 +3,7 @@
  * Premium cybersecurity dashboard for deepfake detection
  */
 
-import { API_BASE, analyzeFile, checkHealth, ApiError } from './api.js';
+import { API_BASE, analyzeFile, checkHealth, fetchMetrics, ApiError } from './api.js';
 import { loadHistory, saveHistory, clearHistory } from './store.js';
 
 // Chart.js is optional: charts degrade gracefully when the CDN is unreachable.
@@ -26,6 +26,8 @@ async function getChart() {
 const state = {
   currentPage: 'dashboard',
   history: loadHistory(),
+  health: null,
+  metrics: null,
   liveSession: null,
   videoStream: null,
   audioStream: null,
@@ -57,7 +59,8 @@ function commitHistory(items) {
 }
 
 function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c]));
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(str).replace(/[&<>"']/g, (c) => entities[c]);
 }
 
 function formatNumber(num, decimals = 1) {
@@ -200,24 +203,48 @@ function refreshIcons() {
 // ============================================
 // API Health Check
 // ============================================
+function setTrend(el, text, variant) {
+  if (!el) return;
+  const icons = { good: 'trending-up', bad: 'trending-down', neutral: 'minus' };
+  el.className = `stat-trend ${variant || 'neutral'}`;
+  el.innerHTML = `<i data-lucide="${icons[variant] || 'minus'}" class="icon-xs"></i> ${escapeHtml(text)}`;
+}
+
 async function pollHealth() {
   try {
     const health = await checkHealth();
+    state.health = health;
     $('#apiStatusBadge').textContent = 'Connected';
     $('#apiStatusBadge').className = 'badge badge-success';
     $('#faceDetectorBadge').textContent = health.face_detector === 'yunet' ? 'YuNet Active' : 'Unavailable';
     $('#faceDetectorBadge').className = health.face_detector === 'yunet' ? 'badge badge-success' : 'badge badge-warning';
 
-    // Update system health if on dashboard
-    if (state.currentPage === 'dashboard') {
-      $('#healthCpu').textContent = '--'; // Would need backend endpoint
-      $('#healthMemory').textContent = '--';
-      $('#healthGpu').textContent = health.cuda ? 'CUDA Available' : 'CPU Only';
-      $('#healthUptime').textContent = '--';
-    }
+    // Real system health fields (no invented CPU/memory numbers)
+    $('#healthGpu').textContent = health.cuda ? 'CUDA' : 'CPU';
+    $('#healthFaceDetector').textContent = health.face_detector === 'yunet' ? 'YuNet' : 'Off';
+    const cal = health.calibration || {};
+    $('#healthCalibration').textContent = cal.calibrated ? `T=${Number(cal.temperature).toFixed(2)}` : 'Raw';
+    $('#healthConcurrency').textContent = health.max_concurrent_inference ?? '--';
+    $('#healthVideoModel').textContent = health.video_model || '--';
+    $('#healthVideoModel').className = 'font-mono truncate';
+    $('#healthVideoModel').title = health.video_model || '';
+    $('#healthAudioModel').textContent = health.audio_model || '--';
+    $('#healthAudioModel').className = 'font-mono truncate';
+    $('#healthAudioModel').title = health.audio_model || '';
+    $('#healthCheckedAt').textContent = new Date().toLocaleTimeString();
+
+    renderAccuracyStat();
+    refreshIcons();
   } catch (e) {
+    state.health = null;
     $('#apiStatusBadge').textContent = 'Disconnected';
     $('#apiStatusBadge').className = 'badge badge-danger';
+    ['#healthGpu', '#healthFaceDetector', '#healthCalibration', '#healthConcurrency'].forEach(sel => {
+      const el = $(sel.slice(1));
+      if (el) el.textContent = '--';
+    });
+    setTrend($('#statAccuracyTrend'), 'API offline', 'bad');
+    refreshIcons();
   }
 }
 
@@ -233,14 +260,69 @@ function initDashboard() {
 
 function renderDashboardStats() {
   const history = state.history;
-  const videoCount = history.filter(h => h.type === 'video').length;
-  const audioCount = history.filter(h => h.type === 'audio').length;
-  const highRiskCount = history.filter(h => h.verdict === 'high-risk').length;
+  const video = history.filter(h => h.type === 'video');
+  const audio = history.filter(h => h.type === 'audio');
+  const live = history.filter(h => h.type === 'live');
+  const highRisk = history.filter(h => h.verdict === 'high-risk');
+  const total = history.length;
 
-  $('#statVideoAnalyses').textContent = videoCount;
-  $('#statAudioAnalyses').textContent = audioCount;
-  $('#statHighRisk').textContent = highRiskCount;
-  $('#statAccuracy').textContent = '72.3%'; // From training metrics
+  $('#statVideoAnalyses').textContent = video.length;
+  $('#statAudioAnalyses').textContent = audio.length;
+  $('#statHighRisk').textContent = highRisk.length;
+
+  const videoHigh = video.filter(h => h.verdict === 'high-risk').length;
+  const audioHigh = audio.filter(h => h.verdict === 'high-risk').length;
+  setTrend(
+    $('#statVideoTrend'),
+    video.length ? `${videoHigh} high-risk · ${Math.round((videoHigh / video.length) * 100)}%` : 'No data yet',
+    video.length ? (videoHigh ? 'bad' : 'good') : 'neutral'
+  );
+  setTrend(
+    $('#statAudioTrend'),
+    audio.length ? `${audioHigh} high-risk · ${Math.round((audioHigh / audio.length) * 100)}%` : 'No data yet',
+    audio.length ? (audioHigh ? 'bad' : 'good') : 'neutral'
+  );
+
+  const riskShare = total ? Math.round((highRisk.length / total) * 100) : 0;
+  setTrend(
+    $('#statHighRiskTrend'),
+    total ? `${riskShare}% of ${total} analyses${live.length ? ` · ${live.length} live` : ''}` : 'No data yet',
+    total ? (riskShare > 25 ? 'bad' : riskShare > 0 ? 'neutral' : 'good') : 'neutral'
+  );
+
+  renderAccuracyStat();
+}
+
+async function renderAccuracyStat() {
+  const valueEl = $('#statAccuracy');
+  if (state.metrics && state.metrics.test) {
+    const acc = state.metrics.test.accuracy;
+    valueEl.textContent = acc != null ? formatPercent(acc, 1) : '--';
+    const ece = state.metrics.test.ece;
+    setTrend(
+      $('#statAccuracyTrend'),
+      ece != null ? `ECE ${(ece * 100).toFixed(1)}% · test set` : 'test set',
+      ece != null && ece <= 0.05 ? 'good' : 'neutral'
+    );
+    return;
+  }
+  try {
+    const metrics = await fetchMetrics();
+    state.metrics = metrics;
+    const acc = metrics.test?.accuracy;
+    valueEl.textContent = acc != null ? formatPercent(acc, 1) : '--';
+    const ece = metrics.test?.ece;
+    const calibrated = metrics.calibration?.calibrated;
+    setTrend(
+      $('#statAccuracyTrend'),
+      calibrated ? `calibrated${ece != null ? ` · ECE ${(ece * 100).toFixed(1)}%` : ''}` : 'uncalibrated checkpoint',
+      calibrated && ece != null && ece <= 0.05 ? 'good' : 'neutral'
+    );
+  } catch (e) {
+    valueEl.textContent = '--';
+    setTrend($('#statAccuracyTrend'), 'metrics unavailable', 'neutral');
+  }
+  refreshIcons();
 }
 
 function renderRecentActivity() {
@@ -1272,70 +1354,157 @@ $('#btnPrintReport')?.addEventListener('click', () => window.print());
 async function initPerformancePage() {
   if (initialized.has("performance")) return;
   initialized.add("performance");
+
   try {
-    // Fetch metrics from backend
-    const res = await fetch(`${API_BASE}/metrics`);
-    if (res.ok) {
-      const metrics = await res.json();
-      renderPerformanceMetrics(metrics);
-    } else {
-      // Use static data from training
-      renderStaticPerformanceMetrics();
-    }
+    const metrics = await fetchMetrics();
+    state.metrics = metrics;
+    renderPerformanceMetrics(metrics);
   } catch (e) {
-    renderStaticPerformanceMetrics();
+    state.metrics = null;
+    renderPerformanceUnavailable(e.message);
   }
+  refreshIcons();
 }
 
-function renderStaticPerformanceMetrics() {
-  $('#perfAccuracy').textContent = '72.34%';
-  $('#perfF1Fake').textContent = '68.64%';
-  $('#perfRecallFake').textContent = '83.96%';
-  $('#perfRocAuc').textContent = '79.63%';
+function renderPerformanceUnavailable(reason) {
+  const fields = {
+    perfAccuracy: 'Accuracy',
+    perfF1Fake: 'F1 (Fake)',
+    perfRecallFake: 'Recall (Fake)',
+    perfRocAuc: 'ROC-AUC',
+  };
+  Object.keys(fields).forEach(id => {
+    const el = $(id);
+    if (el) el.textContent = '--';
+  });
 
-  // Training chart
-  renderTrainingChart();
-  renderConfusionMatrix();
-  renderVideoLevelMetrics();
-  renderDatasetInfo();
-  renderClassificationReport();
+  const container = $('#videoLevelMetrics');
+  if (container) {
+    container.innerHTML = `<p class="text-muted text-sm">${escapeHtml(reason || 'Metrics unavailable')}. Train the model to populate this page.</p>`;
+  }
+  const dataset = $('#datasetInfo');
+  if (dataset) {
+    dataset.innerHTML = '<p class="text-muted text-sm">No dataset metadata available.</p>';
+  }
+  const report = $('#classificationReport');
+  if (report) {
+    report.textContent = 'Classification report unavailable — no metrics.json found.';
+  }
+  const trainCanvas = $('#trainingChart');
+  if (trainCanvas) trainCanvas.style.display = 'none';
+  const cmCanvas = $('#confusionMatrixChart');
+  if (cmCanvas) cmCanvas.style.display = 'none';
 }
 
-async function renderTrainingChart() {
+function renderPerformanceMetrics(metrics) {
+  const test = metrics.test || {};
+  const video = metrics.video_test || null;
+  const cal = metrics.calibration || {};
+
+  // Older metrics.json files use real-class field names and have no calibration.
+  const legacy = test.f1_fake == null && (test.f1 != null || test.precision != null);
+  const subtitle = document.querySelector('#panel-performance .page-subtitle');
+  if (subtitle) {
+    subtitle.textContent = legacy
+      ? 'Legacy metrics: real-class fields, uncalibrated checkpoint'
+      : 'Training metrics, calibration and evaluation results';
+  }
+
+  const acc = test.accuracy;
+  const f1 = legacy ? test.f1 : test.f1_fake;
+  const recall = legacy ? test.recall : test.recall_fake;
+  const auc = legacy ? test.roc_auc : test.roc_auc_fake;
+
+  $('#perfAccuracy').textContent = acc != null ? formatPercent(acc, 1) : '--';
+  $('#perfF1Fake').textContent = f1 != null ? formatPercent(f1, 1) : '--';
+  $('#perfRecallFake').textContent = recall != null ? formatPercent(recall, 1) : '--';
+  $('#perfRocAuc').textContent = auc != null ? formatPercent(auc, 1) : '--';
+
+  renderTrainingChart(metrics.history || []);
+  renderConfusionMatrix(metrics.confusion_matrix || null, metrics.class_to_idx || {});
+  renderVideoLevelMetrics(video, cal, test, legacy);
+  renderDatasetInfo(metrics);
+  renderClassificationReport(metrics.classification_report || null, test, legacy);
+}
+
+function renderTrainingChart(history) {
+  const canvas = $('#trainingChart');
+  if (!canvas) return;
+  if (!history.length) {
+    canvas.style.display = 'none';
+    return;
+  }
+  canvas.style.display = '';
+  renderTrainingChart._data = history;
+  renderTrainingChartImpl(history);
+}
+
+async function renderTrainingChartImpl(history) {
   const ctx = $('#trainingChart')?.getContext('2d');
   const Chart = await getChart();
   if (!ctx || !Chart) return;
 
   if (state.charts.training) state.charts.training.destroy();
 
+  const labels = history.map(h => `E${h.epoch}`);
+  const trainLoss = history.map(h => h.train_loss ?? null);
+  // Support both current (*_macro / *_fake) and legacy (val_f1 / val_roc_auc) keys.
+  const valF1 = history.map(h => {
+    const v = h.val_f1_macro ?? h.val_f1;
+    return v != null ? v * 100 : null;
+  });
+  const valAuc = history.map(h => {
+    const v = h.val_roc_auc_fake ?? h.val_roc_auc;
+    return v != null ? v * 100 : null;
+  });
+  const valEce = history.map(h => (h.val_ece != null ? h.val_ece * 100 : null));
+
+  const datasets = [
+    { label: 'Train loss', data: trainLoss, borderColor: 'var(--accent-cyan)', backgroundColor: 'rgba(0,212,255,0.1)', tension: 0.3, fill: true, yAxisID: 'y' },
+    { label: 'Val F1 macro %', data: valF1, borderColor: 'var(--danger)', backgroundColor: 'rgba(255,71,87,0.1)', tension: 0.3, yAxisID: 'y1' },
+    { label: 'Val ROC-AUC %', data: valAuc, borderColor: 'var(--success)', backgroundColor: 'rgba(0,230,118,0.1)', tension: 0.3, yAxisID: 'y1' },
+  ];
+  if (valEce.some(v => v != null)) {
+    datasets.push({ label: 'Val ECE %', data: valEce, borderColor: 'var(--warning)', backgroundColor: 'rgba(255,179,0,0.1)', tension: 0.3, yAxisID: 'y1' });
+  }
+
   state.charts.training = new Chart(ctx, {
     type: 'line',
-    data: {
-      labels: ['Epoch 1', 'Epoch 2', 'Epoch 3', 'Epoch 4', 'Epoch 5'],
-      datasets: [
-        { label: 'Train Loss', data: [0.489, 0.235, 0.161, 0.131, 0.112], borderColor: 'var(--accent-cyan)', backgroundColor: 'rgba(0,212,255,0.1)', tension: 0.3, fill: true, yAxisID: 'y' },
-        { label: 'Val F1 (Fake)', data: [55.7, 66.8, 66.2, 69.0, 68.9], borderColor: 'var(--danger)', backgroundColor: 'rgba(255,71,87,0.1)', tension: 0.3, fill: true, yAxisID: 'y1' },
-        { label: 'Val ROC-AUC', data: [70.0, 75.5, 77.3, 79.2, 79.9], borderColor: 'var(--success)', backgroundColor: 'rgba(0,230,118,0.1)', tension: 0.3, fill: true, yAxisID: 'y1' },
-      ]
-    },
+    data: { labels, datasets },
     options: {
       responsive: true,
       maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
       scales: {
-        y: { type: 'linear', position: 'left', min: 0, max: 1, title: { display: true, text: 'Loss', color: 'var(--text-muted)' }, grid: { color: 'var(--border-subtle)' }, ticks: { color: 'var(--text-muted)', callback: v => v.toFixed(2) } },
-        y1: { type: 'linear', position: 'right', min: 0, max: 100, title: { display: true, text: 'Percentage', color: 'var(--text-muted)' }, grid: { color: 'transparent' }, ticks: { color: 'var(--text-muted)', callback: v => v + '%' } },
-        x: { grid: { color: 'var(--border-subtle)' }, ticks: { color: 'var(--text-muted)' } }
+        y: { type: 'linear', position: 'left', title: { display: true, text: 'Loss', color: 'var(--text-muted)' }, grid: { color: 'var(--border-subtle)' }, ticks: { color: 'var(--text-muted)' } },
+        y1: { type: 'linear', position: 'right', min: 0, max: 100, title: { display: true, text: 'Percent', color: 'var(--text-muted)' }, grid: { color: 'transparent' }, ticks: { color: 'var(--text-muted)', callback: v => v + '%' } },
+        x: { grid: { color: 'var(--border-subtle)' }, ticks: { color: 'var(--text-muted)' } },
       },
-      plugins: { legend: { labels: { color: 'var(--text-secondary)' } } }
-    }
+      plugins: { legend: { labels: { color: 'var(--text-secondary)' } } },
+    },
   });
 }
 
-async function renderConfusionMatrix() {
-  const ctx = $('#confusionMatrixChart')?.getContext('2d');
+async function renderConfusionMatrix(matrix, classToIdx) {
+  const canvas = $('#confusionMatrixChart');
+  if (!canvas) return;
+
+  // matrix: [[tn, fp], [fn, tp]] in label-index order; fall back to idx order.
+  if (!matrix || !Array.isArray(matrix) || matrix.length !== 2) {
+    canvas.style.display = 'none';
+    return;
+  }
+  canvas.style.display = '';
+
+  const ctx = canvas.getContext('2d');
   const Chart = await getChart();
-  if (!ctx || !Chart) return;
+  if (!Chart) return;
+
+  const idxToLabel = Object.fromEntries(Object.entries(classToIdx).map(([k, v]) => [v, k]));
+  const realIdx = idxToLabel[0] !== undefined ? 0 : 0;
+  const fakeIdx = idxToLabel[1] !== undefined ? 1 : 1;
+  const rowReal = matrix[realIdx] || [0, 0];
+  const rowFake = matrix[fakeIdx] || [0, 0];
 
   if (state.charts.confusion) state.charts.confusion.destroy();
 
@@ -1343,18 +1512,18 @@ async function renderConfusionMatrix() {
     // Grouped bars avoid the chartjs-matrix plugin dependency.
     type: 'bar',
     data: {
-      labels: ['Actual: Real', 'Actual: Fake'],
+      labels: [`Actual: ${idxToLabel[0] || 'class 0'}`, `Actual: ${idxToLabel[1] || 'class 1'}`],
       datasets: [
         {
-          label: 'Predicted Real',
-          data: [290, 78],
+          label: `Predicted ${idxToLabel[0] || 'class 0'}`,
+          data: [rowReal[0], rowFake[0]],
           backgroundColor: 'rgba(0, 212, 255, 0.65)',
           borderColor: 'var(--accent-cyan)',
           borderWidth: 1,
         },
         {
-          label: 'Predicted Fake',
-          data: [188, 402],
+          label: `Predicted ${idxToLabel[1] || 'class 1'}`,
+          data: [rowReal[1], rowFake[1]],
           backgroundColor: 'rgba(255, 71, 87, 0.65)',
           borderColor: 'var(--danger)',
           borderWidth: 1,
@@ -1390,71 +1559,100 @@ async function renderConfusionMatrix() {
   });
 }
 
-function renderVideoLevelMetrics() {
+function renderVideoLevelMetrics(video, calibration, test, legacy) {
   const container = $('#videoLevelMetrics');
-  container.innerHTML = `
+  if (!container) return;
+
+  if (!video) {
+    container.innerHTML = '<p class="text-muted text-sm">No video-level evaluation in metrics (requires a manifest).</p>';
+    return;
+  }
+
+  const items = [
+    ['Test Videos', video.count ?? '--'],
+    ['Video Accuracy', video.accuracy != null ? formatPercent(video.accuracy, 1) : '--'],
+    ['Video Macro F1', video.f1_macro != null ? formatPercent(video.f1_macro, 1) : '--'],
+    ['Video Fake Recall', video.recall_fake != null ? formatPercent(video.recall_fake, 1) : '--'],
+    ['Video ROC-AUC', video.roc_auc_fake != null ? formatPercent(video.roc_auc_fake, 1) : '--'],
+    ['Calibration', calibration?.calibrated ? `T=${Number(calibration.temperature).toFixed(2)}` : 'Raw'],
+    ['Test ECE', test?.ece != null ? formatPercent(test.ece, 1) : '--'],
+    ['Test Brier', test?.brier != null ? Number(test.brier).toFixed(3) : '--'],
+  ];
+
+  container.innerHTML = items.map(([label, value]) => `
     <div class="detail-item">
-      <div class="detail-value">60</div>
-      <div class="detail-label">Test Videos</div>
-    </div>
-    <div class="detail-item">
-      <div class="detail-value">71.7%</div>
-      <div class="detail-label">Video Accuracy</div>
-    </div>
-    <div class="detail-item">
-      <div class="detail-value">68.3%</div>
-      <div class="detail-label">Video Macro F1</div>
-    </div>
-    <div class="detail-item">
-      <div class="detail-value">81.7%</div>
-      <div class="detail-label">Video Fake Recall</div>
-    </div>
-    <div class="detail-item">
-      <div class="detail-value">78.2%</div>
-      <div class="detail-label">Video ROC-AUC</div>
-    </div>
-  `;
+      <div class="detail-value">${escapeHtml(String(value))}</div>
+      <div class="detail-label">${escapeHtml(label)}</div>
+    </div>`).join('');
 }
 
-function renderDatasetInfo() {
+function renderDatasetInfo(metrics) {
   const container = $('#datasetInfo');
-  container.innerHTML = `
+  if (!container) return;
+  const preprocessing = metrics.preprocessing || {};
+  const history = metrics.history || [];
+  const lastEpoch = history.length ? history[history.length - 1].epoch : null;
+
+  const items = [
+    ['Preprocessing', preprocessing.type === 'yunet_aligned_224' ? 'YuNet aligned' : 'Full frame'],
+    ['Split Strategy', 'Source-disjoint'],
+    ['Seed', metrics.seed ?? '--'],
+    ['Epochs Run', lastEpoch ?? '--'],
+    ['Positive Class', metrics.positive_class || 'fake'],
+    ['Evaluation Unit', metrics.evaluation_unit || 'frame'],
+  ];
+
+  container.innerHTML = items.map(([label, value]) => `
     <div class="detail-item">
-      <div class="detail-value">FF++ c23</div>
-      <div class="detail-label">Dataset</div>
-    </div>
-    <div class="detail-item">
-      <div class="detail-value">YuNet Aligned</div>
-      <div class="detail-label">Preprocessing</div>
-    </div>
-    <div class="detail-item">
-      <div class="detail-value">Source-Disjoint</div>
-      <div class="detail-label">Split Strategy</div>
-    </div>
-    <div class="detail-item">
-      <div class="detail-value">8 frames/video</div>
-      <div class="detail-label">Sampling</div>
-    </div>
-    <div class="detail-item">
-      <div class="detail-value">4 Methods</div>
-      <div class="detail-label">Manipulations</div>
-    </div>
-    <div class="detail-item">
-      <div class="detail-value">~958 Frames</div>
-      <div class="detail-label">Test Frames</div>
-    </div>
-  `;
+      <div class="detail-value">${escapeHtml(String(value))}</div>
+      <div class="detail-label">${escapeHtml(label)}</div>
+    </div>`).join('');
 }
 
-function renderClassificationReport() {
-  $('#classificationReport').textContent = `              precision    recall  f1-score   support
+function renderClassificationReport(reportText, test, legacy) {
+  const el = $('#classificationReport');
+  if (!el) return;
 
-         fake     0.6819    0.8396    0.7526       480
-         real     0.7902    0.6067    0.6864       478
+  if (reportText) {
+    el.textContent = reportText;
+    return;
+  }
 
-     accuracy                         0.7234       958
-    macro avg     0.7360    0.7231    0.7195       958
-weighted avg     0.7359    0.7234    0.7195       958`;
+  // No stored report: build a compact summary from metrics instead of inventing numbers.
+  if (!test) {
+    el.textContent = 'Classification report unavailable — no metrics.json found.';
+    return;
+  }
+
+  if (legacy) {
+    el.textContent = [
+      'legacy metrics (real-class fields, uncalibrated)',
+      '',
+      `accuracy       ${test.accuracy != null ? formatPercent(test.accuracy, 2) : '--'}`,
+      `precision      ${test.precision != null ? formatPercent(test.precision, 2) : '--'}`,
+      `recall         ${test.recall != null ? formatPercent(test.recall, 2) : '--'}`,
+      `f1             ${test.f1 != null ? formatPercent(test.f1, 2) : '--'}`,
+      `roc-auc        ${test.roc_auc != null ? formatPercent(test.roc_auc, 2) : '--'}`,
+      '',
+      'Retrain to produce fake-class metrics, ECE/Brier and calibration.',
+    ].join('\n');
+    return;
+  }
+
+  const rows = [
+    'metric                 value',
+    '---------------------  --------',
+    `accuracy               ${test.accuracy != null ? formatPercent(test.accuracy, 2) : '--'}`,
+    `precision (fake)       ${test.precision_fake != null ? formatPercent(test.precision_fake, 2) : '--'}`,
+    `recall (fake)          ${test.recall_fake != null ? formatPercent(test.recall_fake, 2) : '--'}`,
+    `f1 (fake)              ${test.f1_fake != null ? formatPercent(test.f1_fake, 2) : '--'}`,
+    `f1 (macro)             ${test.f1_macro != null ? formatPercent(test.f1_macro, 2) : '--'}`,
+    `recall (real)          ${test.recall_real != null ? formatPercent(test.recall_real, 2) : '--'}`,
+    `roc-auc (fake)         ${test.roc_auc_fake != null ? formatPercent(test.roc_auc_fake, 2) : '--'}`,
+    `ece                    ${test.ece != null ? formatPercent(test.ece, 2) : '--'}`,
+    `brier                  ${test.brier != null ? Number(test.brier).toFixed(4) : '--'}`,
+  ];
+  el.textContent = rows.join('\n');
 }
 
 // ============================================

@@ -563,19 +563,32 @@ def health():
 @app.get("/metrics")
 @limiter.limit("30/minute")
 async def metrics(request: Request):
-    """Return training metrics from the latest checkpoint."""
+    """Return training metrics from the latest checkpoint.
+
+    The payload is passed through as-is (older checkpoints have fewer fields),
+    with the plain-text classification report attached when present.
+    """
     checkpoint_path = Path(LOCAL_VIDEO_MODEL)
     metrics_file = checkpoint_path.parent / "metrics.json"
     if not metrics_file.exists():
         raise HTTPException(404, "Metrics not available")
 
     try:
-        with open(metrics_file) as f:
+        with open(metrics_file, encoding="utf-8") as f:
             data = json.load(f)
-        return data
     except Exception as e:
         logger.error("Failed to load metrics: %s", e)
         raise HTTPException(500, "Failed to load metrics")
+
+    report_file = checkpoint_path.parent / "classification_report.txt"
+    if report_file.is_file():
+        try:
+            data["classification_report"] = report_file.read_text(encoding="utf-8")
+        except Exception:
+            logger.warning("Could not read classification report", exc_info=True)
+
+    data.setdefault("schema", "unmaskd.metrics.v1")
+    return data
 
 
 @app.get("/live.html")

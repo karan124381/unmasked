@@ -280,6 +280,11 @@ def main():
         predicted = [p >= .5 for p in scores]
         video_metrics = {"count": len(labels), "accuracy": accuracy_score(labels, predicted), "f1_macro": f1_score(labels, predicted, average="macro", zero_division=0), "recall_fake": recall_score(labels, predicted, zero_division=0), "roc_auc_fake": roc_auc_score(labels, scores) if len(set(labels)) == 2 else None}
 
+    report = classification_report(y_true, y_pred, target_names=[k for k, _ in sorted(train_ds.class_to_idx.items(), key=lambda x: x[1])], digits=4)
+    (cfg.output_dir / "classification_report.txt").write_text(report, encoding="utf-8")
+
+    cm = confusion_matrix(y_true, y_pred)
+
     calibration = {
         "temperature": temperature,
         "method": "temperature_scaling",
@@ -296,12 +301,9 @@ def main():
             "history": history,
             "test": test_metrics,
             "class_to_idx": train_ds.class_to_idx,
+            "confusion_matrix": cm.tolist(),
+            "classification_report": report,
         }, f, indent=2)
-
-    report = classification_report(y_true, y_pred, target_names=[k for k, _ in sorted(train_ds.class_to_idx.items(), key=lambda x: x[1])], digits=4)
-    (cfg.output_dir / "classification_report.txt").write_text(report, encoding="utf-8")
-
-    cm = confusion_matrix(y_true, y_pred)
     fig, ax = plt.subplots(figsize=(5, 5))
     ax.imshow(cm)
     ax.set_xlabel("Predicted")

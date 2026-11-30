@@ -737,3 +737,26 @@ kbd {
   .toast-container { left: var(--space-4); right: var(--space-4); bottom: var(--space-4); }
   .toast { min-width: 0; }
 }
+/* Accessibility: skip link (visible on focus) */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: var(--space-4);
+  z-index: 9999;
+  padding: var(--space-2) var(--space-4);
+  background: var(--accent-cyan);
+  color: var(--text-on-accent);
+  font-weight: 600;
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  transition: top var(--transition-fast);
+}
+.skip-link:focus { top: var(--space-4); }
+
+/* Stat trend variants (real, computed values) */
+.stat-trend.neutral { background: var(--bg-tertiary); color: var(--text-muted); }
+.stat-trend.good { background: var(--success-dim); color: var(--success); }
+.stat-trend.bad { background: var(--danger-dim); color: var(--danger); }
+
+/* Small helper for truncated model names */
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; display: inline-block; vertical-align: bottom; }

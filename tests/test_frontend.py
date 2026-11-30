@@ -70,3 +70,33 @@ def test_app_js_references_api_module():
     source = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
     assert "from './api.js'" in source
     assert "from './store.js'" in source
+
+
+def test_no_corrupted_string_literals():
+    """Guard against mangled quote sequences that break module parsing."""
+    for name in ("app.js", "live.js", "api.js", "store.js"):
+        source = (STATIC / "js" / name).read_text(encoding="utf-8")
+        assert "'''" not in source, f"{name} contains a mangled triple quote"
+        assert "''''" not in source, f"{name} contains a mangled quote run"
+
+
+def test_escape_html_maps_quotes_to_entities():
+    source = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
+    assert "'&amp;'" in source
+    assert "&#39;" in source
+
+
+def test_no_placeholder_statistics():
+    """Fabricated metrics must not be hardcoded in the UI."""
+    html = (ROOT / "index.html").read_text(encoding="utf-8")
+    app = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
+    for banned in ("this week", "Baseline: 72.3", "+12%", "+8%", "-3%"):
+        assert banned not in html, f"index.html still contains placeholder {banned!r}"
+    for banned in ("72.34%", "68.64%", "83.96%", "79.63%"):
+        assert banned not in app, f"app.js still hardcodes {banned!r}"
+
+
+def test_performance_page_uses_metrics_endpoint():
+    app = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
+    assert "fetchMetrics" in app
+    assert "renderPerformanceUnavailable" in app

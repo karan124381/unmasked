@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
   <div class="app">
     <!-- Header -->
     <header class="app-header" role="banner">
@@ -119,7 +120,7 @@
       <div class="sidebar-overlay" aria-hidden="true"></div>
 
       <!-- Main Content -->
-      <main class="app-content" role="main">
+      <main class="app-content" id="main-content" role="main" tabindex="-1">
 
         <!-- Dashboard Page -->
         <section class="page" id="panel-dashboard" role="tabpanel" aria-labelledby="Dashboard">
@@ -139,25 +140,25 @@
               <div class="icon-wrap icon-wrap-primary"><i data-lucide="video" class="icon-md"></i></div>
               <div class="stat-value" id="statVideoAnalyses">0</div>
               <div class="stat-label">Video Analyses</div>
-              <div class="stat-trend up"><i data-lucide="trending-up" class="icon-xs"></i> +12% this week</div>
+              <div class="stat-trend" id="statVideoTrend"><i data-lucide="minus" class="icon-xs"></i> No data yet</div>
             </div>
             <div class="stat-card glass-card">
               <div class="icon-wrap icon-wrap-purple"><i data-lucide="mic" class="icon-md"></i></div>
               <div class="stat-value" id="statAudioAnalyses">0</div>
               <div class="stat-label">Audio Analyses</div>
-              <div class="stat-trend up"><i data-lucide="trending-up" class="icon-xs"></i> +8% this week</div>
+              <div class="stat-trend" id="statAudioTrend"><i data-lucide="minus" class="icon-xs"></i> No data yet</div>
             </div>
             <div class="stat-card glass-card">
               <div class="icon-wrap icon-wrap-warning"><i data-lucide="alert-triangle" class="icon-md"></i></div>
               <div class="stat-value" id="statHighRisk">0</div>
               <div class="stat-label">High Risk Detections</div>
-              <div class="stat-trend down"><i data-lucide="trending-down" class="icon-xs"></i> -3% this week</div>
+              <div class="stat-trend" id="statHighRiskTrend"><i data-lucide="minus" class="icon-xs"></i> No data yet</div>
             </div>
             <div class="stat-card glass-card">
               <div class="icon-wrap icon-wrap-success"><i data-lucide="check-circle" class="icon-md"></i></div>
               <div class="stat-value" id="statAccuracy">--</div>
               <div class="stat-label">Model Accuracy</div>
-              <div class="stat-trend"><i data-lucide="minus" class="icon-xs"></i> Baseline: 72.3%</div>
+              <div class="stat-trend" id="statAccuracyTrend"><i data-lucide="minus" class="icon-xs"></i> Not loaded</div>
             </div>
           </div>
 
@@ -302,20 +303,34 @@
                 <div class="card-body">
                   <div class="detail-grid" id="systemHealth">
                     <div class="detail-item">
-                      <div class="detail-value" id="healthCpu">--</div>
-                      <div class="detail-label">CPU Usage</div>
-                    </div>
-                    <div class="detail-item">
-                      <div class="detail-value" id="healthMemory">--</div>
-                      <div class="detail-label">Memory</div>
-                    </div>
-                    <div class="detail-item">
                       <div class="detail-value" id="healthGpu">--</div>
-                      <div class="detail-label">GPU Status</div>
+                      <div class="detail-label">Compute</div>
                     </div>
                     <div class="detail-item">
-                      <div class="detail-value" id="healthUptime">--</div>
-                      <div class="detail-label">Uptime</div>
+                      <div class="detail-value" id="healthFaceDetector">--</div>
+                      <div class="detail-label">Face Detector</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="healthCalibration">--</div>
+                      <div class="detail-label">Calibration</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="healthConcurrency">--</div>
+                      <div class="detail-label">Concurrency</div>
+                    </div>
+                  </div>
+                  <div class="mt-4">
+                    <div class="flex items-center justify-between text-xs mb-1">
+                      <span class="text-muted">Video model</span>
+                      <span class="font-mono" id="healthVideoModel">--</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs mb-1">
+                      <span class="text-muted">Audio model</span>
+                      <span class="font-mono" id="healthAudioModel">--</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="text-muted">Last check</span>
+                      <span class="font-mono" id="healthCheckedAt">--</span>
                     </div>
                   </div>
                 </div>
