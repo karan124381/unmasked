@@ -778,9 +778,5 @@ kbd {
   box-shadow: var(--shadow-lg);
 }
 
-<<<<<<< HEAD
 /* Keep dialogs and collapsed panels hidden until explicitly opened. */
-=======
-/* Utility used by dialogs, alerts, and collapsed panels. */
->>>>>>> ce41028 (Prepare Render deployment)
 .hidden { display: none !important; }
