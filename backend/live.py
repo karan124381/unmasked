@@ -41,7 +41,7 @@ from typing import Deque, List, Optional
 import numpy as np
 from fastapi import WebSocket, WebSocketDisconnect
 
-from main import analyze_audio, analyze_video, get_face_detector_instance, run_ffmpeg_extract_audio
+from main import ENABLE_AUDIO_ANALYSIS, inference_semaphore, analyze_audio, analyze_video, get_face_detector_instance, run_ffmpeg_extract_audio
 
 logger = logging.getLogger("unmaskd.live")
 
@@ -142,7 +142,9 @@ async def _process_window(
                         logger.exception("Live video analysis failed for window %s", window.window_id)
                         window.video_result = {"error": "video analysis failed"}
 
-                if window.has_audio and window.media_path and Path(window.media_path).is_file():
+                if window.has_audio and not ENABLE_AUDIO_ANALYSIS:
+                    window.audio_result = {"error": "Audio scoring is disabled on this host"}
+                elif window.has_audio and window.media_path and Path(window.media_path).is_file():
                     try:
                         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as audio_file:
                             window.audio_path = audio_file.name
@@ -186,7 +188,7 @@ async def live_socket(websocket: WebSocket) -> None:
 
     await websocket.accept()
 
-    semaphore = asyncio.Semaphore(LIVE_MAX_QUEUE)
+    semaphore = inference_semaphore
     session = LiveSession()
     completed: "asyncio.Queue[LiveWindow]" = asyncio.Queue()
     pending: List[asyncio.Task] = []
