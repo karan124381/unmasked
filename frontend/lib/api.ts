@@ -86,6 +86,7 @@ export async function analyze(file: File, onProgress: (n: number) => void, signa
 
       const videoScore = percentage(data.video_score);
       const audioScore = percentage(data.audio_score);
+      const availableScores = [videoScore, audioScore].filter((score): score is number => score !== null);
       const verdict: Verdict = data.verdict === "high-risk"
         ? "likely-manipulated"
         : data.verdict === "low-risk" ? "likely-authentic" : "inconclusive";
