@@ -86,16 +86,9 @@ export async function analyze(file: File, onProgress: (n: number) => void, signa
 
       const videoScore = percentage(data.video_score);
       const audioScore = percentage(data.audio_score);
-      const combinedScore = percentage(data.fake_probability);
-      const availableScores = [videoScore, audioScore].filter((score): score is number => score !== null);
-      const estimatedScore = combinedScore ?? (availableScores.length
-        ? Math.round(availableScores.reduce((sum, score) => sum + score, 0) / availableScores.length)
-        : null);
-      const verdict: Verdict = estimatedScore === null
-        ? "inconclusive"
-        : estimatedScore >= 65 ? "likely-manipulated"
-        : estimatedScore <= 35 ? "likely-authentic"
-        : "inconclusive";
+      const verdict: Verdict = data.verdict === "high-risk"
+        ? "likely-manipulated"
+        : data.verdict === "low-risk" ? "likely-authentic" : "inconclusive";
       const frames = data.video?.frames ?? [];
       const flags = frames.flatMap(frame => {
         const score = frameFakeProbability(frame);

@@ -170,9 +170,10 @@ _local_video_class_to_idx = None
 _video_temperature = 1.0  # temperature scaling for calibration (1.0 = no scaling)
 _video_calibrated = False
 
+RELIABILITY_CHECKPOINT = "unmaskd_kaggle_frames_candidate.pt"
 LOCAL_VIDEO_MODEL = os.getenv(
     "LOCAL_VIDEO_MODEL",
-    str(ROOT_DIR / "training" / "checkpoints" / "unmaskd_video_best.pt"),
+    str(ROOT_DIR / "training" / "checkpoints" / RELIABILITY_CHECKPOINT),
 )
 
 
@@ -389,7 +390,7 @@ def analyze_video(path: str):
         fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
         frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         duration = frame_count / fps if frame_count else 0.0
-        target = min(8, max(4, int(duration / 2) + 1))
+        target = 4 if checkpoint_path.name == RELIABILITY_CHECKPOINT else min(8, max(4, int(duration / 2) + 1))
         indices = np.linspace(0, max(frame_count - 1, 0), target, dtype=int)
         scores, details = [], []
         frames_with_faces = 0
@@ -729,6 +730,14 @@ async def analyze(request: Request, file: UploadFile = File(...)):
         }
 
     verdict = classify(overall) if conclusive else "inconclusive"
+    if has_video and Path(LOCAL_VIDEO_MODEL).name == RELIABILITY_CHECKPOINT:
+        if video_score < 0.26:
+            verdict = "low-risk"
+        elif video_score >= 0.55:
+            verdict = "high-risk"
+        else:
+            verdict = "inconclusive"
+        conclusive = verdict != "inconclusive"
 
     return {
         "request_id": request.state.request_id,
