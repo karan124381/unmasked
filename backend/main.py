@@ -14,6 +14,7 @@ from typing import Optional, List
 
 import cv2
 import numpy as np
+import soundfile as sf
 import torch
 from fastapi import FastAPI, File, UploadFile, HTTPException, WebSocket, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -266,12 +267,20 @@ def run_ffmpeg_extract_audio(src: str, dst: str):
 
 
 def analyze_audio(path: str):
-    import librosa
-
-    pipe = get_audio_pipe()
-    y, sr = librosa.load(path, sr=16000, mono=True)
+    try:
+        info = sf.info(path)
+    except RuntimeError:
+        info = None
+    if info and info.samplerate == 16000 and info.channels == 1:
+        y, sr = sf.read(path, dtype="float32")
+    else:
+        with tempfile.TemporaryDirectory() as td:
+            wav = os.path.join(td, "normalized.wav")
+            run_ffmpeg_extract_audio(path, wav)
+            y, sr = sf.read(wav, dtype="float32")
     if y.size == 0:
         raise ValueError("Audio track is empty")
+    pipe = get_audio_pipe()
 
     # Audio quality assessment
     duration = len(y) / sr
@@ -284,7 +293,10 @@ def analyze_audio(path: str):
     # Voice activity detection using energy-based VAD
     frame_length = int(0.025 * sr)  # 25ms frames
     hop_length = int(0.010 * sr)    # 10ms hop
-    rms_frames = librosa.feature.rms(y=y, frame_length=frame_length, hop_length=hop_length)[0]
+    padded = np.pad(y, frame_length // 2)
+    energy = np.concatenate(([0.0], np.cumsum(padded ** 2, dtype=np.float64)))
+    starts = np.arange(0, len(padded) - frame_length + 1, hop_length)
+    rms_frames = np.sqrt((energy[starts + frame_length] - energy[starts]) / frame_length)
     energy_threshold = np.median(rms_frames) * 0.5
     voiced_frames = rms_frames > energy_threshold
     voice_activity_ratio = float(np.mean(voiced_frames))
@@ -307,7 +319,7 @@ def analyze_audio(path: str):
         chunk_peak = float(np.max(np.abs(chunk)))
         chunk_clipping = float(np.sum(np.abs(chunk) > 0.99) / len(chunk))
 
-        preds = pipe(chunk, sampling_rate=16000, top_k=None)
+        preds = pipe({"array": chunk, "sampling_rate": sr}, top_k=None)
         fp = fake_probability(preds)
         detail = {
             "start": round(start, 2),

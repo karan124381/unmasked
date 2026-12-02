@@ -17,7 +17,9 @@ main = pytest.importorskip("main")
 @pytest.fixture(autouse=True)
 def stub_pipe(monkeypatch):
     """Avoid downloading the Hugging Face audio model."""
-    def fake_pipe(chunk, sampling_rate=16000, top_k=None):
+    def fake_pipe(chunk, *, top_k=None):
+        assert chunk["sampling_rate"] == 16000
+        assert chunk["array"].ndim == 1
         return [
             {"label": "fake", "score": 0.3},
             {"label": "real", "score": 0.7},
