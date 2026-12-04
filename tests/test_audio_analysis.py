@@ -33,7 +33,8 @@ def test_empty_audio_raises(empty_wav_file: Path):
         main.analyze_audio(str(empty_wav_file))
 
 
-def test_audio_result_contract(wav_file: Path):
+def test_audio_result_contract(wav_file: Path, monkeypatch):
+    monkeypatch.setattr(main, "audio_input_issue", lambda *_: None)
     result = main.analyze_audio(str(wav_file))
     assert result["available"] is True
     assert result["fake_probability"] == pytest.approx(0.3, abs=1e-6)
@@ -45,7 +46,8 @@ def test_audio_result_contract(wav_file: Path):
     assert {"rms", "peak", "clipping_ratio", "dynamic_range_db", "snr_estimate_db", "voice_activity_ratio"} <= set(quality)
 
 
-def test_long_audio_is_truncated(long_wav_file: Path):
+def test_long_audio_is_truncated(long_wav_file: Path, monkeypatch):
+    monkeypatch.setattr(main, "audio_input_issue", lambda *_: None)
     result = main.analyze_audio(str(long_wav_file))
     assert result["truncated"] is True
     assert result["analyzed_duration"] == pytest.approx(150.0, abs=1.0)
@@ -101,3 +103,12 @@ def test_model_confidence_bounds():
     assert 0.0 <= conf["score"] <= 100.0
     assert conf["label"] in {"high", "moderate", "low"}
     assert conf["samples"] == 4
+def test_tone_is_gated_before_loading_the_model(wav_file: Path, monkeypatch):
+    def unexpected_model_load():
+        pytest.fail("Steady tones should be rejected before loading the classifier")
+
+    monkeypatch.setattr(main, "get_audio_pipe", unexpected_model_load)
+    result = main.analyze_audio(str(wav_file))
+    assert result["fake_probability"] is None
+    assert result["available"] is False
+    assert "steady tone" in result["error"]

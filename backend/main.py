@@ -266,6 +266,25 @@ def run_ffmpeg_extract_audio(src: str, dst: str):
         raise RuntimeError("ffmpeg could not extract an audio track")
 
 
+def audio_input_issue(y: np.ndarray, sr: int) -> Optional[str]:
+    """Reject short, silent, or stationary single-tone inputs before model loading."""
+    if len(y) < sr:
+        return "Audio analysis needs at least one second of audio."
+    sample = y[:150 * sr]
+    if float(np.sqrt(np.mean(sample ** 2))) < 0.001:
+        return "Audio analysis needs an audible speech sample."
+    size = sr // 2
+    frames = sample[:len(sample) // size * size].reshape(-1, size)
+    spectrum = np.abs(np.fft.rfft(frames * np.hanning(size), axis=1)) ** 2
+    peaks = np.argmax(spectrum, axis=1)
+    if np.ptp(peaks) <= 1:
+        dominant = np.array([row[max(0, peak-2):peak+3].sum()
+                             for row, peak in zip(spectrum, peaks)])
+        if np.all(dominant / np.maximum(spectrum.sum(axis=1), 1e-20) > 0.995):
+            return "Audio analysis needs speech. This sample is a steady tone."
+    return None
+
+
 def analyze_audio(path: str):
     try:
         info = sf.info(path)
@@ -280,6 +299,10 @@ def analyze_audio(path: str):
             y, sr = sf.read(wav, dtype="float32")
     if y.size == 0:
         raise ValueError("Audio track is empty")
+    issue = audio_input_issue(y, sr)
+    if issue:
+        return {"available": False, "fake_probability": None, "error": issue,
+                "duration": round(len(y) / sr, 2)}
     pipe = get_audio_pipe()
 
     # Audio quality assessment
@@ -680,6 +703,8 @@ def _run_media_analysis(src: str, td: str, is_video: bool):
                 audio_path = os.path.join(td, "audio.wav")
                 run_ffmpeg_extract_audio(src, audio_path)
             audio_result = analyze_audio(audio_path)
+            if audio_result.get("error"):
+                errors.append(audio_result["error"])
         except Exception:
             logger.exception("Audio analysis failed")
             errors.append("Audio analysis unavailable for this file.")
