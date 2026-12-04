@@ -3,142 +3,1163 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0b0d12">
-  <title>UNMASKD | Deepfake Detection</title>
-  <meta name="description" content="Upload voice or video media for UNMASKD deepfake analysis.">
+  <meta name="theme-color" content="#0a0d14">
+  <meta name="description" content="UNMASKD - Real-time audio and video deepfake detection system. Advanced AI-powered media authenticity verification.">
+  <title>UNMASKD | Deepfake Detection Platform</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/css/theme.css">
-  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-  <script type="module" src="/static/js/app.js"></script>
+  <link rel="stylesheet" href="/static/css/theme.css?v=20261130.5">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261130.4">
+  <link rel="stylesheet" href="/static/css/polish.css?v=20261130.5">
 </head>
 <body>
-  <header class="app-header">
-    <button class="brand" data-page="home" aria-label="UNMASKD home">
-      <span class="brand-mark"><i data-lucide="scan-eye"></i></span>
-      <span>UNMASKD</span>
-    </button>
-    <nav class="nav" aria-label="Primary navigation">
-      <button class="active" data-page="home">Overview</button>
-      <button data-page="dashboard">Detection</button>
-      <button data-page="history">Reports</button>
-      <button data-page="technology">Technology</button>
-    </nav>
-    <div class="api-state" id="apiStatus">Checking API</div>
-  </header>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div id="jsErrorBanner" class="js-error-banner" role="alert" hidden></div>
+  <script>
+    // Error shim: surfaces module load/runtime failures that would otherwise be silent.
+    (function () {
+      function show(message) {
+        var el = document.getElementById('jsErrorBanner');
+        if (!el) return;
+        el.textContent = 'JavaScript error: ' + message;
+        el.hidden = false;
+      }
+      window.addEventListener('error', function (e) {
+        show((e.message || 'resource failed') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        show(String((e.reason && (e.reason.stack || e.reason.message)) || e.reason));
+      });
+    })();
+  </script>
+  <div class="app">
+    <!-- Header -->
+    <header class="app-header" role="banner">
+      <div class="header-left">
+        <a href="/" class="brand" aria-label="UNMASKD Home">
+          <div class="brand-mark" aria-hidden="true"><i data-lucide="shield-check" class="icon-lg"></i></div>
+          <span class="brand-text">UNMASKD</span>
+          <span class="brand-tagline">v2.0</span>
+        </a>
 
-  <main class="shell">
-    <section class="page active" id="home">
-      <div class="hero">
-        <div class="eyebrow"><i data-lucide="shield-check"></i> Media analysis workspace</div>
-        <h1>Verify media. Understand the signals.</h1>
-        <p class="hero-copy">UNMASKD provides a transparent research interface for analyzing potential visual manipulation in uploaded video and available audio models.</p>
-        <div class="hero-actions">
-          <button class="btn primary" data-page="dashboard"><i data-lucide="scan-line"></i> Start detection</button>
-          <button class="btn" data-page="technology"><i data-lucide="layers-3"></i> View technology</button>
+        <nav class="nav-tabs" role="tablist" aria-label="Main navigation">
+          <button class="nav-tab active" role="tab" aria-selected="true" data-page="dashboard" aria-controls="panel-dashboard">Dashboard</button>
+          <button class="nav-tab" role="tab" aria-selected="false" data-page="video" aria-controls="panel-video">Video Detection</button>
+          <button class="nav-tab" role="tab" aria-selected="false" data-page="audio" aria-controls="panel-audio">Audio Detection</button>
+          <button class="nav-tab" role="tab" aria-selected="false" data-page="live" aria-controls="panel-live">Live Monitor</button>
+          <button class="nav-tab" role="tab" aria-selected="false" data-page="history" aria-controls="panel-history">History</button>
+          <button class="nav-tab" role="tab" aria-selected="false" data-page="reports" aria-controls="panel-reports">Reports</button>
+          <button class="nav-tab" role="tab" aria-selected="false" data-page="performance" aria-controls="panel-performance">Model Performance</button>
+          <button class="nav-tab" role="tab" aria-selected="false" data-page="technology" aria-controls="panel-technology">Technology</button>
+          <button class="nav-tab" role="tab" aria-selected="false" data-page="about" aria-controls="panel-about">About</button>
+        </nav>
+      </div>
+
+      <div class="header-center">
+        <div class="search-box" role="search">
+          <i data-lucide="search" class="search-icon" aria-hidden="true"></i>
+          <input type="search" class="search-input" placeholder="Search analyses, reports..." aria-label="Search">
         </div>
       </div>
-      <section class="section">
-        <div class="section-heading"><span class="kicker">Analysis coverage</span><h2>Clear results without unsupported claims.</h2><p>Every result states the model source and the limits of the analysis.</p></div>
-        <div class="feature-grid">
-          <article class="card"><div class="icon-tile"><i data-lucide="video"></i></div><h3>Video detection</h3><p>Uses the trained EfficientNet-B0 checkpoint across sampled frames.</p></article>
-          <article class="card"><div class="icon-tile"><i data-lucide="audio-lines"></i></div><h3>Audio detection</h3><p>Uses a configured external model when that integration is available.</p></article>
-          <article class="card"><div class="icon-tile"><i data-lucide="radio"></i></div><h3>Realtime interface</h3><p>Accepts rolling WebM windows through a WebSocket endpoint.</p></article>
-        </div>
-      </section>
-    </section>
 
-    <section class="page" id="dashboard">
-      <div class="dashboard-layout">
-        <aside class="sidebar">
-          <div class="side-label">Workspace</div>
-          <div class="side-nav">
-            <button class="active" data-mode="video"><i data-lucide="video"></i> Video detection</button>
-            <button data-mode="audio"><i data-lucide="audio-lines"></i> Audio detection</button>
-            <button data-mode="live" onclick="window.location='/live.html'"><i data-lucide="radio"></i> Live analysis</button>
+      <div class="header-right">
+        <div class="user-menu dropdown">
+          <button class="user-avatar" aria-expanded="false" aria-haspopup="true" aria-label="User menu">
+            <i data-lucide="user" class="icon-sm"></i>
+          </button>
+          <div class="dropdown-menu" role="menu">
+            <div class="user-dropdown-header">
+              <div class="user-dropdown-name">Research User</div>
+              <div class="user-dropdown-email">research@unmaskd.local</div>
+            </div>
+            <button class="dropdown-item" role="menuitem"><i data-lucide="settings" class="icon-sm"></i> Settings</button>
+            <button class="dropdown-item" role="menuitem"><i data-lucide="help-circle" class="icon-sm"></i> Documentation</button>
+            <button class="dropdown-item" role="menuitem"><i data-lucide="github" class="icon-sm"></i> GitHub Repository</button>
+            <div class="dropdown-divider"></div>
+            <button class="dropdown-item" role="menuitem"><i data-lucide="log-out" class="icon-sm"></i> Sign Out</button>
           </div>
-          <div class="side-label">Documentation</div>
-          <div class="side-nav">
-            <button data-page="history"><i data-lucide="folder-clock"></i> Reports</button>
-            <button data-page="technology"><i data-lucide="cpu"></i> Model details</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Layout -->
+    <div class="app-main">
+      <!-- Sidebar -->
+      <aside class="app-sidebar" role="navigation" aria-label="Sidebar navigation">
+        <div class="sidebar-header">
+          <span class="sidebar-title">Workspace</span>
+          <button class="sidebar-toggle" aria-label="Collapse sidebar" aria-expanded="true"><i data-lucide="chevron-left" class="icon-sm"></i></button>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="Workspace sections">
+          <div class="sidebar-section">
+            <span class="sidebar-section-title">Detection</span>
+            <button class="sidebar-item active" data-page="dashboard"><i data-lucide="layout-dashboard" class="sidebar-item-icon"></i><span class="sidebar-item-label">Dashboard</span></button>
+            <button class="sidebar-item" data-page="video"><i data-lucide="video" class="sidebar-item-icon"></i><span class="sidebar-item-label">Video Analysis</span></button>
+            <button class="sidebar-item" data-page="audio"><i data-lucide="mic" class="sidebar-item-icon"></i><span class="sidebar-item-label">Audio Analysis</span></button>
+            <button class="sidebar-item" data-page="live"><i data-lucide="radio" class="sidebar-item-icon"></i><span class="sidebar-item-label">Live Monitor</span></button>
           </div>
-        </aside>
-        <div>
-          <div class="workspace-head">
-            <div><span class="kicker">Detection workspace</span><h2 id="modeTitle">Video deepfake detection</h2><p id="modeSubtitle">Upload media for trained model inference.</p></div>
-            <button class="btn" id="newAnalysis"><i data-lucide="rotate-ccw"></i> New analysis</button>
+
+          <div class="sidebar-section">
+            <span class="sidebar-section-title">Results</span>
+            <button class="sidebar-item" data-page="history"><i data-lucide="history" class="sidebar-item-icon"></i><span class="sidebar-item-label">Analysis History</span></button>
+            <button class="sidebar-item" data-page="reports"><i data-lucide="file-text" class="sidebar-item-icon"></i><span class="sidebar-item-label">Reports</span></button>
           </div>
-          <div class="upload-grid">
-            <div class="card dropzone" id="dropZone">
-              <div>
-                <div class="drop-icon"><i data-lucide="file-up"></i></div>
-                <h3 id="dropTitle">Drop a video here</h3>
-                <p id="dropHint">MP4, MOV, AVI, MKV or WebM, up to 50 MB</p>
-                <label class="btn primary" for="fileInput"><i data-lucide="folder-open"></i> Choose file</label>
-                <input class="file-input" id="fileInput" type="file" accept="video/*">
+
+          <div class="sidebar-section">
+            <span class="sidebar-section-title">Insights</span>
+            <button class="sidebar-item" data-page="performance"><i data-lucide="bar-chart-2" class="sidebar-item-icon"></i><span class="sidebar-item-label">Model Performance</span></button>
+            <button class="sidebar-item" data-page="technology"><i data-lucide="cpu" class="sidebar-item-icon"></i><span class="sidebar-item-label">Technology</span></button>
+            <button class="sidebar-item" data-page="about"><i data-lucide="info" class="sidebar-item-icon"></i><span class="sidebar-item-label">About</span></button>
+          </div>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="glass-card p-3">
+            <div class="flex items-center gap-2 mb-2">
+              <div class="icon-wrap-sm icon-wrap-primary"><i data-lucide="shield-alert" class="icon-sm"></i></div>
+              <span class="font-semibold text-xs">System Status</span>
+            </div>
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-muted">API Connection</span>
+              <span id="apiStatusBadge" class="badge badge-muted">Checking...</span>
+            </div>
+            <div class="flex items-center justify-between text-xs mt-1">
+              <span class="text-muted">Face Detector</span>
+              <span id="faceDetectorBadge" class="badge badge-muted">Loading...</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Sidebar Overlay for Mobile -->
+      <div class="sidebar-overlay" aria-hidden="true"></div>
+
+      <!-- Main Content -->
+      <main class="app-content" id="main-content" role="main" tabindex="-1">
+
+        <!-- Dashboard Page -->
+        <section class="page" id="panel-dashboard" role="tabpanel" aria-labelledby="Dashboard">
+          <header class="page-header">
+            <div class="page-title-group">
+              <div class="page-eyebrow"><span class="eyebrow-pulse"></span> TRUST &amp; MEDIA INTEGRITY <span class="eyebrow-tag">RESEARCH PREVIEW</span></div>
+              <h1 class="page-title">Dashboard</h1>
+              <p class="page-subtitle">Real-time deepfake detection overview and system status</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-primary" data-page="video"><i data-lucide="plus" class="icon-sm"></i> New Analysis</button>
+            </div>
+          </header>
+
+          <!-- Stats Cards -->
+          <div class="stats-grid stagger">
+            <div class="stat-card glass-card">
+              <div class="icon-wrap icon-wrap-primary"><i data-lucide="video" class="icon-md"></i></div>
+              <div class="stat-value" id="statVideoAnalyses">0</div>
+              <div class="stat-label">Video Analyses</div>
+              <div class="stat-trend" id="statVideoTrend"><i data-lucide="minus" class="icon-xs"></i> No data yet</div>
+            </div>
+            <div class="stat-card glass-card">
+              <div class="icon-wrap icon-wrap-purple"><i data-lucide="mic" class="icon-md"></i></div>
+              <div class="stat-value" id="statAudioAnalyses">0</div>
+              <div class="stat-label">Audio Analyses</div>
+              <div class="stat-trend" id="statAudioTrend"><i data-lucide="minus" class="icon-xs"></i> No data yet</div>
+            </div>
+            <div class="stat-card glass-card">
+              <div class="icon-wrap icon-wrap-warning"><i data-lucide="alert-triangle" class="icon-md"></i></div>
+              <div class="stat-value" id="statHighRisk">0</div>
+              <div class="stat-label">High Risk Detections</div>
+              <div class="stat-trend" id="statHighRiskTrend"><i data-lucide="minus" class="icon-xs"></i> No data yet</div>
+            </div>
+            <div class="stat-card glass-card">
+              <div class="icon-wrap icon-wrap-success"><i data-lucide="check-circle" class="icon-md"></i></div>
+              <div class="stat-value" id="statAccuracy">--</div>
+              <div class="stat-label">Model Accuracy</div>
+              <div class="stat-trend" id="statAccuracyTrend"><i data-lucide="minus" class="icon-xs"></i> Not loaded</div>
+            </div>
+          </div>
+
+          <!-- Main Dashboard Grid -->
+          <div class="dashboard-grid">
+            <!-- Recent Activity -->
+            <div class="dashboard-card wide">
+              <div class="card glass-card">
+                <div class="card-header">
+                  <div class="flex items-center gap-3">
+                    <div class="icon-wrap icon-wrap-primary"><i data-lucide="activity" class="icon-sm"></i></div>
+                    <h3 class="card-title">Recent Activity</h3>
+                  </div>
+                  <button class="btn btn-ghost btn-sm" data-page="history">View All</button>
+                </div>
+                <div class="card-body">
+                  <div id="recentActivity" class="timeline"></div>
+                </div>
               </div>
             </div>
-            <div class="card preview-card">
-              <span class="kicker">Media preview</span>
-              <div class="preview-empty" id="previewEmpty"><div><i data-lucide="monitor-play"></i><p>No media selected</p></div></div>
-              <video id="videoPreview" controls hidden></video>
-              <audio id="audioPreview" controls hidden></audio>
-              <div class="progress" id="progress"><div class="progress-track"><i></i></div></div>
-            </div>
-          </div>
-          <div class="result-layout">
-            <div class="card score-card">
-              <span class="kicker">Manipulation estimate</span>
-              <div class="score-ring" id="scoreRing"><div><strong id="scoreValue">--</strong><span>probability</span></div></div>
-              <span class="result-tag" id="resultTag">Awaiting analysis</span>
-            </div>
-            <div class="card">
-              <span class="kicker">Analysis breakdown</span>
-              <h3 class="result-title" id="resultTitle">No result yet</h3>
-              <p class="result-message" id="resultMessage">Upload a media file to begin model inference.</p>
-              <div class="breakdown">
-                <div class="metric"><span>Video frames</span><strong id="frameValue">--</strong></div>
-                <div class="metric"><span>Duration</span><strong id="durationValue">--</strong></div>
-                <div class="metric"><span>Model consistency</span><strong id="confidenceValue">--</strong></div>
+
+            <!-- Quick Stats -->
+            <div class="dashboard-card">
+              <div class="card glass-card">
+                <div class="card-header">
+                  <div class="flex items-center gap-3">
+                    <div class="icon-wrap icon-wrap-purple"><i data-lucide="gauge" class="icon-sm"></i></div>
+                    <h3 class="card-title">Detection Breakdown</h3>
+                  </div>
+                </div>
+                <div class="card-body">
+                  <div class="detail-grid" id="detectionBreakdown">
+                    <div class="detail-item">
+                      <div class="detail-value text-success" id="breakdownLow">0</div>
+                      <div class="detail-label">Low Risk</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value text-warning" id="breakdownMedium">0</div>
+                      <div class="detail-label">Suspicious</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value text-danger" id="breakdownHigh">0</div>
+                      <div class="detail-label">High Risk</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value text-muted" id="breakdownInconclusive">0</div>
+                      <div class="detail-label">Inconclusive</div>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <button class="btn report-btn" id="downloadReport" disabled><i data-lucide="printer"></i> Print report</button>
+            </div>
+
+            <!-- Live Status -->
+            <div class="dashboard-card">
+              <div class="card glass-card">
+                <div class="card-header">
+                  <div class="flex items-center gap-3">
+                    <div class="icon-wrap icon-wrap-success"><i data-lucide="radio" class="icon-sm"></i></div>
+                    <h3 class="card-title">Live Monitor</h3>
+                  </div>
+                </div>
+                <div class="card-body">
+                  <div class="live-status">
+                    <div id="liveIndicator" class="live-indicator inactive"></div>
+                    <div class="live-info">
+                      <div class="live-title">Live Detection</div>
+                      <div class="live-subtitle" id="liveStatusText">Not connected</div>
+                    </div>
+                    <div class="live-controls">
+                      <button class="btn btn-primary btn-sm" id="btnStartLive"><i data-lucide="play" class="icon-sm"></i> Start</button>
+                      <button class="btn btn-secondary btn-sm" id="btnStopLive" disabled><i data-lucide="square" class="icon-sm"></i> Stop</button>
+                    </div>
+                  </div>
+                  <div id="liveFeed" class="video-feed" style="display:none;">
+                    <video id="liveVideo" autoplay muted playsinline></video>
+                    <div class="detection-overlay" id="liveDetections"></div>
+                  </div>
+                  <div id="livePlaceholder" class="video-overlay">
+                    <div class="text-center">
+                      <i data-lucide="video-off" class="icon-lg" style="opacity:0.3;"></i>
+                      <p class="mt-2 text-sm">Start live monitoring to begin real-time analysis</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Quick Actions -->
+            <div class="dashboard-card">
+              <div class="card glass-card">
+                <div class="card-header">
+                  <div class="flex items-center gap-3">
+                    <div class="icon-wrap icon-wrap-primary"><i data-lucide="zap" class="icon-sm"></i></div>
+                    <h3 class="card-title">Quick Actions</h3>
+                  </div>
+                </div>
+                <div class="card-body">
+                  <div class="feature-list">
+                    <button class="feature-item" data-page="video">
+                      <div class="feature-icon"><i data-lucide="upload" class="icon-sm"></i></div>
+                      <div class="feature-content">
+                        <div class="feature-item-title">Upload Video</div>
+                        <div class="feature-item-desc">Analyze video files for deepfake manipulation</div>
+                      </div>
+                    </button>
+                    <button class="feature-item" data-page="audio">
+                      <div class="feature-icon icon-wrap-purple"><i data-lucide="mic" class="icon-sm"></i></div>
+                      <div class="feature-content">
+                        <div class="feature-item-title">Upload Audio</div>
+                        <div class="feature-item-desc">Check audio for synthetic voice generation</div>
+                      </div>
+                    </button>
+                    <button class="feature-item" data-page="live">
+                      <div class="feature-icon icon-wrap-success"><i data-lucide="camera" class="icon-sm"></i></div>
+                      <div class="feature-content">
+                        <div class="feature-item-title">Start Camera</div>
+                        <div class="feature-item-desc">Real-time webcam deepfake detection</div>
+                      </div>
+                    </button>
+                    <button class="feature-item" data-page="live">
+                      <div class="feature-icon icon-wrap-warning"><i data-lucide="monitor" class="icon-sm"></i></div>
+                      <div class="feature-content">
+                        <div class="feature-item-title">Screen Share</div>
+                        <div class="feature-item-desc">Monitor shared screen for manipulation</div>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- System Health -->
+            <div class="dashboard-card">
+              <div class="card glass-card">
+                <div class="card-header">
+                  <div class="flex items-center gap-3">
+                    <div class="icon-wrap icon-wrap-info"><i data-lucide="heart-pulse" class="icon-sm"></i></div>
+                    <h3 class="card-title">System Health</h3>
+                  </div>
+                </div>
+                <div class="card-body">
+                  <div class="detail-grid" id="systemHealth">
+                    <div class="detail-item">
+                      <div class="detail-value" id="healthGpu">--</div>
+                      <div class="detail-label">Compute</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="healthFaceDetector">--</div>
+                      <div class="detail-label">Face Detector</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="healthCalibration">--</div>
+                      <div class="detail-label">Calibration</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="healthConcurrency">--</div>
+                      <div class="detail-label">Concurrency</div>
+                    </div>
+                  </div>
+                  <div class="mt-4">
+                    <div class="flex items-center justify-between text-xs mb-1">
+                      <span class="text-muted">Video model</span>
+                      <span class="font-mono" id="healthVideoModel">--</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs mb-1">
+                      <span class="text-muted">Audio model</span>
+                      <span class="font-mono" id="healthAudioModel">--</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="text-muted">Last check</span>
+                      <span class="font-mono" id="healthCheckedAt">--</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Recent Alerts -->
+            <div class="dashboard-card wide">
+              <div class="card glass-card">
+                <div class="card-header">
+                  <div class="flex items-center gap-3">
+                    <div class="icon-wrap icon-wrap-danger"><i data-lucide="alert-circle" class="icon-sm"></i></div>
+                    <h3 class="card-title">Recent Alerts</h3>
+                  </div>
+                  <button class="btn btn-ghost btn-sm" data-page="history">View All</button>
+                </div>
+                <div class="card-body">
+                  <div id="recentAlerts" class="timeline"></div>
+                </div>
+              </div>
             </div>
           </div>
+        </section>
+
+        <!-- Video Detection Page -->
+        <section class="page hidden" id="panel-video" role="tabpanel" aria-labelledby="Video Detection">
+          <header class="page-header">
+            <div class="page-title-group">
+              <h1 class="page-title">Video Deepfake Detection</h1>
+              <p class="page-subtitle">Upload video files for frame-by-frame manipulation analysis with face alignment</p>
+            </div>
+          </header>
+
+          <div class="grid grid-2">
+            <!-- Upload Zone -->
+            <div class="glass-card" style="padding:0;">
+              <div class="card-header">
+                <h3 class="card-title">Upload Video</h3>
+              </div>
+              <div class="card-body">
+                <div class="upload-zone" id="videoUploadZone" role="button" tabindex="0" aria-label="Upload video file">
+                  <input type="file" id="videoFileInput" class="sr-only" accept="video/mp4,video/x-m4v,video/quicktime,video/x-msvideo,video/x-matroska,video/webm" aria-hidden="true">
+                  <div class="upload-icon"><i data-lucide="file-video" class="icon-xl"></i></div>
+                  <h3 class="upload-title">Drop video here or click to browse</h3>
+                  <p class="upload-desc">Supports MP4, MOV, AVI, MKV, WebM — up to 500MB</p>
+                  <div class="upload-formats">
+                    <span class="format-tag">MP4</span>
+                    <span class="format-tag">MOV</span>
+                    <span class="format-tag">AVI</span>
+                    <span class="format-tag">MKV</span>
+                    <span class="format-tag">WebM</span>
+                  </div>
+                  <div class="progress mt-4" id="videoUploadProgress" style="display:none;">
+                    <div class="progress-bar" id="videoUploadBar" style="width:0%"></div>
+                  </div>
+                </div>
+
+                <!-- Preview -->
+                <div class="upload-preview" id="videoPreview" style="display:none;">
+                  <video id="videoPreviewMedia" controls class="preview-media"></video>
+                  <div class="preview-info">
+                    <span id="videoPreviewName"></span>
+                    <span id="videoPreviewSize"></span>
+                    <span id="videoPreviewDuration"></span>
+                  </div>
+                  <div class="flex justify-center gap-3 mt-4">
+                    <button class="btn btn-primary" id="btnAnalyzeVideo"><i data-lucide="play" class="icon-sm"></i> Analyze</button>
+                    <button class="btn btn-secondary" id="btnClearVideo"><i data-lucide="x" class="icon-sm"></i> Clear</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Results -->
+            <div class="glass-card" style="padding:0;">
+              <div class="card-header">
+                <h3 class="card-title">Analysis Results</h3>
+              </div>
+              <div class="card-body">
+                <div id="videoResults" class="empty-state">
+                  <i data-lucide="search" class="empty-icon"></i>
+                  <h3 class="empty-title">No analysis yet</h3>
+                  <p class="empty-desc">Upload a video file and click Analyze to start detection</p>
+                </div>
+
+                <!-- Results Content (hidden initially) -->
+                <div id="videoResultsContent" style="display:none;">
+                  <div class="result-header">
+                    <div class="result-type">
+                      <div class="icon-wrap icon-wrap-primary"><i data-lucide="video" class="icon-sm"></i></div>
+                      <span>Video Analysis</span>
+                    </div>
+                    <span class="badge badge-primary" id="videoPreprocessing">Full Frame</span>
+                  </div>
+
+                  <div class="score-display">
+                    <div class="score-gauge-wrapper">
+                      <svg class="gauge">
+                        <circle class="gauge-bg" cx="100" cy="100" r="90"></circle>
+                        <circle class="gauge-progress" id="videoScoreCircle" cx="100" cy="100" r="90" stroke-dasharray="565.48" stroke-dashoffset="565.48"></circle>
+                      </svg>
+                      <div class="score-text">
+                        <div class="score-number" id="videoScoreValue">--</div>
+                        <div class="score-label">Manipulation Probability</div>
+                      </div>
+                    </div>
+                    <div class="score-verdict verdict-inconclusive" id="videoVerdict">Awaiting Analysis</div>
+                  </div>
+
+                  <div class="detail-grid">
+                    <div class="detail-item">
+                      <div class="detail-value" id="videoFramesAnalyzed">--</div>
+                      <div class="detail-label">Frames Analyzed</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="videoFramesWithFaces">--</div>
+                      <div class="detail-label">Faces Detected</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="videoDuration">--</div>
+                      <div class="detail-label">Duration (s)</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="videoConfidence">--</div>
+                      <div class="detail-label">Confidence</div>
+                    </div>
+                  </div>
+
+                  <div class="mt-5">
+                    <h4 class="font-semibold mb-3">Per-Frame Timeline</h4>
+                    <div class="chart-container" style="height:200px;">
+                      <canvas id="videoFrameChart"></canvas>
+                    </div>
+                  </div>
+
+                  <div class="card-footer flex justify-end gap-3">
+                    <button class="btn btn-secondary" id="btnDownloadVideoReport"><i data-lucide="download" class="icon-sm"></i> Download Report</button>
+                    <button class="btn btn-primary" id="btnNewVideoAnalysis"><i data-lucide="plus" class="icon-sm"></i> New Analysis</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Audio Detection Page -->
+        <section class="page hidden" id="panel-audio" role="tabpanel" aria-labelledby="Audio Detection">
+          <header class="page-header">
+            <div class="page-title-group">
+              <h1 class="page-title">Audio Deepfake Detection</h1>
+              <p class="page-subtitle">Upload audio files for synthetic voice and manipulation detection with quality assessment</p>
+            </div>
+          </header>
+
+          <div class="grid grid-2">
+            <div class="glass-card" style="padding:0;">
+              <div class="card-header"><h3 class="card-title">Upload Audio</h3></div>
+              <div class="card-body">
+                <div class="upload-zone" id="audioUploadZone" role="button" tabindex="0" aria-label="Upload audio file">
+                  <input type="file" id="audioFileInput" class="sr-only" accept="audio/mpeg,audio/wav,audio/flac,audio/ogg,audio/mp4,audio/aac" aria-hidden="true">
+                  <div class="upload-icon"><i data-lucide="file-audio" class="icon-xl"></i></div>
+                  <h3 class="upload-title">Drop audio here or click to browse</h3>
+                  <p class="upload-desc">Supports MP3, WAV, FLAC, OGG, M4A, AAC — up to 100MB</p>
+                  <div class="upload-formats">
+                    <span class="format-tag">MP3</span>
+                    <span class="format-tag">WAV</span>
+                    <span class="format-tag">FLAC</span>
+                    <span class="format-tag">OGG</span>
+                    <span class="format-tag">M4A</span>
+                    <span class="format-tag">AAC</span>
+                  </div>
+                  <div class="progress mt-4" id="audioUploadProgress" style="display:none;">
+                    <div class="progress-bar" id="audioUploadBar" style="width:0%"></div>
+                  </div>
+                </div>
+
+                <div class="upload-preview" id="audioPreview" style="display:none;">
+                  <audio id="audioPreviewMedia" controls class="w-full"></audio>
+                  <div class="preview-info">
+                    <span id="audioPreviewName"></span>
+                    <span id="audioPreviewSize"></span>
+                    <span id="audioPreviewDuration"></span>
+                  </div>
+                  <div class="flex justify-center gap-3 mt-4">
+                    <button class="btn btn-primary" id="btnAnalyzeAudio"><i data-lucide="play" class="icon-sm"></i> Analyze</button>
+                    <button class="btn btn-secondary" id="btnClearAudio"><i data-lucide="x" class="icon-sm"></i> Clear</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-card" style="padding:0;">
+              <div class="card-header"><h3 class="card-title">Analysis Results</h3></div>
+              <div class="card-body">
+                <div id="audioResults" class="empty-state">
+                  <i data-lucide="mic" class="empty-icon"></i>
+                  <h3 class="empty-title">No analysis yet</h3>
+                  <p class="empty-desc">Upload an audio file and click Analyze to start detection</p>
+                </div>
+
+                <div id="audioResultsContent" style="display:none;">
+                  <div class="result-header">
+                    <div class="result-type">
+                      <div class="icon-wrap icon-wrap-purple"><i data-lucide="mic" class="icon-sm"></i></div>
+                      <span>Audio Analysis</span>
+                    </div>
+                  </div>
+
+                  <div class="dual-score">
+                    <div class="score-panel">
+                      <div class="score-panel-label">Manipulation Probability</div>
+                      <div class="score-panel-value text-danger" id="audioScoreValue">--</div>
+                      <div class="score-panel-bar"><div class="score-panel-fill" id="audioScoreFill" style="width:0%; background:linear-gradient(90deg,var(--danger),#ff6b7a)"></div></div>
+                    </div>
+                    <div class="score-panel">
+                      <div class="score-panel-label">Audio Quality</div>
+                      <div class="score-panel-value text-success" id="audioQualityValue">--</div>
+                      <div class="score-panel-bar"><div class="score-panel-fill" id="audioQualityFill" style="width:0%; background:linear-gradient(90deg,var(--success),#00ff9d)"></div></div>
+                    </div>
+                  </div>
+
+                  <div class="detail-grid mt-5">
+                    <div class="detail-item">
+                      <div class="detail-value" id="audioDuration">--</div>
+                      <div class="detail-label">Duration (s)</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="audioVoiceActivity">--</div>
+                      <div class="detail-label">Voice Activity</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="audioSNR">--</div>
+                      <div class="detail-label">SNR (dB)</div>
+                    </div>
+                    <div class="detail-item">
+                      <div class="detail-value" id="audioConfidence">--</div>
+                      <div class="detail-label">Confidence</div>
+                    </div>
+                  </div>
+
+                  <div class="mt-5">
+                    <h4 class="font-semibold mb-3">Segment Analysis</h4>
+                    <div class="chart-container" style="height:200px;">
+                      <canvas id="audioSegmentChart"></canvas>
+                    </div>
+                  </div>
+
+                  <div class="card-footer flex justify-end gap-3">
+                    <button class="btn btn-secondary" id="btnDownloadAudioReport"><i data-lucide="download" class="icon-sm"></i> Download Report</button>
+                    <button class="btn btn-primary" id="btnNewAudioAnalysis"><i data-lucide="plus" class="icon-sm"></i> New Analysis</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Live Monitor Page -->
+        <section class="page hidden" id="panel-live" role="tabpanel" aria-labelledby="Live Monitor">
+          <header class="page-header">
+            <div class="page-title-group">
+              <h1 class="page-title">Live Deepfake Monitor</h1>
+              <p class="page-subtitle">Real-time camera, microphone, and screen sharing analysis with overlapping windows</p>
+            </div>
+          </header>
+
+          <div class="grid grid-2">
+            <!-- Video Feed -->
+            <div class="glass-card" style="padding:0;">
+              <div class="card-header">
+                <h3 class="card-title">Live Video Feed</h3>
+                <div class="live-status" style="margin:0; padding:var(--space-2) var(--space-3); background:none; border:none;">
+                  <div id="liveVideoIndicator" class="live-indicator inactive"></div>
+                  <div class="live-info">
+                    <div class="live-title" id="liveVideoStatus">Disconnected</div>
+                    <div class="live-subtitle" id="liveVideoWindow">Window: --</div>
+                  </div>
+                </div>
+              </div>
+              <div class="card-body p-0">
+                <div class="video-feed" id="liveVideoFeed">
+                  <video id="liveVideoMedia" autoplay muted playsinline></video>
+                  <div class="detection-overlay" id="liveVideoDetections"></div>
+                  <div class="video-overlay" id="liveVideoOverlay">
+                    <div class="text-center">
+                      <i data-lucide="video-off" class="icon-xl" style="opacity:0.3;"></i>
+                      <p class="mt-2">Click "Start Camera" to begin live analysis</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="card-footer flex gap-2">
+                <button class="btn btn-primary flex-1" id="btnStartCamera"><i data-lucide="video" class="icon-sm"></i> Start Camera</button>
+                <button class="btn btn-secondary flex-1" id="btnStartScreen"><i data-lucide="monitor" class="icon-sm"></i> Share Screen</button>
+                <button class="btn btn-danger flex-1" id="btnStopLiveVideo" disabled><i data-lucide="square" class="icon-sm"></i> Stop</button>
+              </div>
+            </div>
+
+            <!-- Audio Feed -->
+            <div class="glass-card" style="padding:0;">
+              <div class="card-header">
+                <h3 class="card-title">Live Audio Monitor</h3>
+                <div class="live-status" style="margin:0; padding:var(--space-2) var(--space-3); background:none; border:none;">
+                  <div id="liveAudioIndicator" class="live-indicator inactive"></div>
+                  <div class="live-info">
+                    <div class="live-title" id="liveAudioStatus">Disconnected</div>
+                    <div class="live-subtitle" id="liveAudioLevel">Level: --</div>
+                  </div>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="text-center p-6">
+                  <div class="icon-wrap icon-wrap-purple mx-auto mb-4"><i data-lucide="mic" class="icon-lg"></i></div>
+                  <h4 class="mb-2">Audio Monitoring</h4>
+                  <p class="text-muted mb-4">Real-time microphone analysis with voice activity detection</p>
+                  <div class="flex justify-center gap-2">
+                    <button class="btn btn-primary" id="btnStartMic"><i data-lucide="mic" class="icon-sm"></i> Start Microphone</button>
+                    <button class="btn btn-danger" id="btnStopMic" disabled><i data-lucide="mic-off" class="icon-sm"></i> Stop</button>
+                  </div>
+                  <div class="mt-4">
+                    <div class="progress" style="height:12px;">
+                      <div class="progress-bar" id="audioLevelBar" style="width:0%"></div>
+                    </div>
+                    <div class="flex justify-between text-xs text-muted mt-1">
+                      <span>Silence</span>
+                      <span id="audioLevelText">-60 dB</span>
+                      <span>Loud</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Results -->
+            <div class="glass-card" style="padding:0; grid-column:span 2;">
+              <div class="card-header">
+                <h3 class="card-title">Real-time Detection Results</h3>
+                <div class="flex items-center gap-3">
+                  <span class="badge badge-primary" id="liveWindowCount">Window: 0</span>
+                  <span class="badge" id="liveAlertBadge" style="display:none;"><i data-lucide="alert-triangle" class="icon-xs"></i> Alert Active</span>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="dual-score">
+                  <div class="score-panel">
+                    <div class="score-panel-label">Video Score</div>
+                    <div class="score-panel-value" id="liveVideoScore">--</div>
+                    <div class="score-panel-bar"><div class="score-panel-fill" id="liveVideoScoreFill" style="width:0%"></div></div>
+                  </div>
+                  <div class="score-panel">
+                    <div class="score-panel-label">Audio Score</div>
+                    <div class="score-panel-value" id="liveAudioScore">--</div>
+                    <div class="score-panel-bar"><div class="score-panel-fill" id="liveAudioScoreFill" style="width:0%"></div></div>
+                  </div>
+                  <div class="score-panel">
+                    <div class="score-panel-label">Combined Score</div>
+                    <div class="score-panel-value text-danger" id="liveCombinedScore">--</div>
+                    <div class="score-panel-bar"><div class="score-panel-fill" id="liveCombinedScoreFill" style="width:0%"></div></div>
+                  </div>
+                  <div class="score-panel">
+                    <div class="score-panel-label">Session Avg</div>
+                    <div class="score-panel-value" id="liveSessionAvg">--</div>
+                    <div class="score-panel-bar"><div class="score-panel-fill" id="liveSessionAvgFill" style="width:0%"></div></div>
+                  </div>
+                </div>
+
+                <div class="mt-5">
+                  <h4 class="font-semibold mb-3">Detection Timeline</h4>
+                  <div class="timeline" id="liveTimeline" style="max-height:300px; overflow-y:auto;"></div>
+                </div>
+
+                <div class="card-footer flex justify-end gap-3">
+                  <button class="btn btn-secondary" id="btnDownloadLiveReport"><i data-lucide="download" class="icon-sm"></i> Download Session Report</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Session Summary (appears after stop) -->
+            <div class="glass-card hidden" style="padding:0; grid-column:span 2;" id="liveSessionSummary">
+              <div class="card-header"><h3 class="card-title">Session Summary</h3></div>
+              <div class="card-body">
+                <div class="session-summary" id="sessionSummaryGrid"></div>
+                <div class="mt-5">
+                  <h4 class="font-semibold mb-3">Full Timeline</h4>
+                  <div class="timeline" id="sessionFullTimeline"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- History Page -->
+        <section class="page hidden" id="panel-history" role="tabpanel" aria-labelledby="History">
+          <header class="page-header">
+            <div class="page-title-group">
+              <h1 class="page-title">Analysis History</h1>
+              <p class="page-subtitle">All previous detection analyses stored locally</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-danger" id="btnClearHistory"><i data-lucide="trash-2" class="icon-sm"></i> Clear History</button>
+            </div>
+          </header>
+
+          <div class="glass-card">
+            <div class="table-container">
+              <table class="table" id="historyTable">
+                <thead>
+                  <tr>
+                    <th>File</th>
+                    <th>Type</th>
+                    <th>Result</th>
+                    <th>Score</th>
+                    <th>Confidence</th>
+                    <th>Date</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="historyTableBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state hidden" id="historyEmpty">
+              <i data-lucide="history" class="empty-icon"></i>
+              <h3 class="empty-title">No history yet</h3>
+              <p class="empty-desc">Your analysis history will appear here</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Reports Page -->
+        <section class="page hidden" id="panel-reports" role="tabpanel" aria-labelledby="Reports">
+          <header class="page-header">
+            <div class="page-title-group">
+              <h1 class="page-title">Detection Reports</h1>
+              <p class="page-subtitle">Detailed analysis reports with printable summaries</p>
+            </div>
+          </header>
+
+          <div class="grid grid-auto">
+            <div class="glass-card report-card" id="reportCard" style="display:none;">
+              <div class="report-header">
+                <div>
+                  <h2 class="text-xl font-bold" id="reportFileName">Report</h2>
+                  <p class="text-muted" id="reportGenerated">Generated on --</p>
+                </div>
+                <button class="btn btn-primary" id="btnPrintReport"><i data-lucide="printer" class="icon-sm"></i> Print / Save PDF</button>
+              </div>
+
+              <div class="report-meta">
+                <div class="report-field"><span class="report-field-label">Verdict</span><span class="report-field-value" id="reportVerdict">--</span></div>
+                <div class="report-field"><span class="report-field-label">Manipulation Probability</span><span class="report-field-value" id="reportScore">--</span></div>
+                <div class="report-field"><span class="report-field-label">Confidence</span><span class="report-field-value" id="reportConfidence">--</span></div>
+                <div class="report-field"><span class="report-field-label">Type</span><span class="report-field-value" id="reportType">--</span></div>
+              </div>
+
+              <div class="report-section">
+                <h3 class="report-section-title">Video Analysis</h3>
+                <div class="report-grid" id="reportVideoGrid"></div>
+              </div>
+
+              <div class="report-section">
+                <h3 class="report-section-title">Audio Analysis</h3>
+                <div class="report-grid" id="reportAudioGrid"></div>
+              </div>
+
+              <div class="report-section">
+                <h3 class="report-section-title">Research Limitation</h3>
+                <p class="text-muted">Confidence reflects frame/chunk agreement and probability margin. It is not calibrated accuracy or proof of authenticity. Results require independent verification.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Model Performance Page -->
+        <section class="page hidden" id="panel-performance" role="tabpanel" aria-labelledby="Model Performance">
+          <header class="page-header">
+            <div class="page-title-group">
+              <h1 class="page-title">Model Performance</h1>
+              <p class="page-subtitle">Training metrics, evaluation results, and model benchmarking</p>
+            </div>
+          </header>
+
+          <div class="stats-grid stagger">
+            <div class="stat-card glass-card">
+              <div class="icon-wrap icon-wrap-primary"><i data-lucide="target" class="icon-md"></i></div>
+              <div class="metric-value" id="perfAccuracy">--</div>
+              <div class="metric-label">Accuracy</div>
+              <div class="metric-desc">Frame-level classification accuracy on test set</div>
+            </div>
+            <div class="stat-card glass-card">
+              <div class="icon-wrap icon-wrap-purple"><i data-lucide="zap" class="icon-md"></i></div>
+              <div class="metric-value" id="perfF1Fake">--</div>
+              <div class="metric-label">F1 (Fake Class)</div>
+              <div class="metric-desc">Harmonic mean of precision & recall for deepfake class</div>
+            </div>
+            <div class="stat-card glass-card">
+              <div class="icon-wrap icon-wrap-success"><i data-lucide="eye" class="icon-md"></i></div>
+              <div class="metric-value" id="perfRecallFake">--</div>
+              <div class="metric-label">Recall (Fake)</div>
+              <div class="metric-desc">Fraction of actual deepfakes correctly identified</div>
+            </div>
+            <div class="stat-card glass-card">
+              <div class="icon-wrap icon-wrap-warning"><i data-lucide="activity" class="icon-md"></i></div>
+              <div class="metric-value" id="perfRocAuc">--</div>
+              <div class="metric-label">ROC-AUC</div>
+              <div class="metric-desc">Area under the receiver operating characteristic curve</div>
+            </div>
+          </div>
+
+          <div class="dashboard-grid">
+            <div class="dashboard-card wide">
+              <div class="card glass-card chart-card">
+                <div class="chart-header">
+                  <h3 class="chart-title">Training History</h3>
+                </div>
+                <div class="chart-wrapper">
+                  <canvas id="trainingChart"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="dashboard-card">
+              <div class="card glass-card chart-card">
+                <div class="chart-header">
+                  <h3 class="chart-title">Confusion Matrix</h3>
+                </div>
+                <div class="chart-wrapper" style="display:flex;align-items:center;justify-content:center;">
+                  <canvas id="confusionMatrixChart" style="max-width:280px;"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="dashboard-card wide">
+              <div class="card glass-card">
+                <div class="card-header"><h3 class="card-title">Video-Level Evaluation</h3></div>
+                <div class="card-body">
+                  <div class="detail-grid" id="videoLevelMetrics"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="dashboard-card wide">
+              <div class="card glass-card">
+                <div class="card-header"><h3 class="card-title">Dataset Information</h3></div>
+                <div class="card-body">
+                  <div class="detail-grid" id="datasetInfo"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="dashboard-card full">
+              <div class="card glass-card">
+                <div class="card-header"><h3 class="card-title">Classification Report</h3></div>
+                <div class="card-body">
+                  <pre class="font-mono text-sm" id="classificationReport" style="background:var(--bg-secondary); padding:var(--space-4); border-radius:var(--radius-md); overflow-x:auto; color:var(--text-secondary);">Loading...</pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Technology Page -->
+        <section class="page hidden" id="panel-technology" role="tabpanel" aria-labelledby="Technology">
+          <header class="page-header">
+            <div class="page-title-group">
+              <h1 class="page-title">Technology & Methodology</h1>
+              <p class="page-subtitle">Architecture, models, and detection pipeline overview</p>
+            </div>
+          </header>
+
+          <div class="grid grid-auto">
+            <div class="tech-card glass-card">
+              <div class="tech-icon icon-wrap-primary"><i data-lucide="brain-circuit" class="icon-lg"></i></div>
+              <h3 class="tech-title">EfficientNet-B0 Backbone</h3>
+              <p class="tech-desc">Lightweight CNN architecture pre-trained on ImageNet, fine-tuned for binary deepfake classification. 5.3M parameters enables real-time inference.</p>
+              <div class="tech-tags">
+                <span class="tech-tag">PyTorch</span>
+                <span class="tech-tag">Transfer Learning</span>
+                <span class="tech-tag">Mixed Precision</span>
+              </div>
+            </div>
+
+            <div class="tech-card glass-card">
+              <div class="tech-icon icon-wrap-purple"><i data-lucide="scan-face" class="icon-lg"></i></div>
+              <h3 class="tech-title">YuNet Face Detection & Alignment</h3>
+              <p class="tech-desc">OpenCV YuNet (ONNX) detects faces and extracts 5 facial landmarks. Affine transformation aligns faces to canonical 224×224 pose matching training preprocessing.</p>
+              <div class="tech-tags">
+                <span class="tech-tag">OpenCV DNN</span>
+                <span class="tech-tag">ONNX Runtime</span>
+                <span class="tech-tag">5-Point Landmarks</span>
+              </div>
+            </div>
+
+            <div class="tech-card glass-card">
+              <div class="tech-icon icon-wrap-info"><i data-lucide="mic-2" class="icon-lg"></i></div>
+              <h3 class="tech-title">Audio Deepfake Detection</h3>
+              <p class="tech-desc">Hugging Face transformer pipeline for audio classification. 5-second chunks with VAD-based segmentation, silence detection, and quality assessment (SNR, clipping, voice activity).</p>
+              <div class="tech-tags">
+                <span class="tech-tag">Transformers</span>
+                <span class="tech-tag">Librosa</span>
+                <span class="tech-tag">16kHz Mono</span>
+              </div>
+            </div>
+
+            <div class="tech-card glass-card">
+              <div class="tech-icon icon-wrap-success"><i data-lucide="layers" class="icon-lg"></i></div>
+              <h3 class="tech-title">Multimodal Fusion</h3>
+              <p class="tech-desc">Confidence-weighted fusion combining video and audio scores. Weights derived from per-modality confidence (frame/chunk agreement) and input quality (face detection rate, voice activity ratio).</p>
+              <div class="tech-tags">
+                <span class="tech-tag">Weighted Average</span>
+                <span class="tech-tag">Quality-Aware</span>
+                <span class="tech-tag">Calibrated</span>
+              </div>
+            </div>
+
+            <div class="tech-card glass-card">
+              <div class="tech-icon icon-wrap-warning"><i data-lucide="radio" class="icon-lg"></i></div>
+              <h3 class="tech-title">Live Detection Pipeline</h3>
+              <p class="tech-desc">WebSocket-based streaming with 3-second overlapping windows (1s overlap). Bounded async queue (max 4 concurrent), YuNet face alignment per frame, real-time alerts at configurable thresholds.</p>
+              <div class="tech-tags">
+                <span class="tech-tag">WebSocket</span>
+                <span class="tech-tag">Async Queue</span>
+                <span class="tech-tag">Overlapping Windows</span>
+              </div>
+            </div>
+
+            <div class="tech-card glass-card">
+              <div class="tech-icon icon-wrap-danger"><i data-lucide="shield" class="icon-lg"></i></div>
+              <h3 class="tech-title">Security & Privacy</h3>
+              <p class="tech-desc">CORS restricted to configured origins, WebSocket origin validation, rate limiting (slowapi), FFmpeg timeout (60s), automatic temp file cleanup, no persistent media storage, structured audit logging.</p>
+              <div class="tech-tags">
+                <span class="tech-tag">Rate Limited</span>
+                <span class="tech-tag">Origin Validated</span>
+                <span class="tech-tag">Ephemeral Storage</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-8">
+            <h2 class="text-2xl font-bold mb-5">Training Pipeline</h2>
+            <div class="feature-list">
+              <div class="feature-item">
+                <div class="feature-icon"><i data-lucide="database" class="icon-sm"></i></div>
+                <div class="feature-content">
+                  <div class="feature-item-title">Source-Disjoint Dataset Splitting</div>
+                  <div class="feature-item-desc">Connected-components grouping on FF++ source/target IDs prevents data leakage. Both source and target identities kept together across train/val/test.</div>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-icon icon-wrap-purple"><i data-lucide="eye" class="icon-sm"></i></div>
+                <div class="feature-content">
+                  <div class="feature-item-title">Face Extraction & Alignment</div>
+                  <div class="feature-item-desc">YuNet detects faces in each sampled frame, extracts 5 landmarks, applies affine transform to canonical 224×224 pose. Frames without faces discarded.</div>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-icon icon-wrap-success"><i data-lucide="cpu" class="icon-sm"></i></div>
+                <div class="feature-content">
+                  <div class="feature-item-title">Training Configuration</div>
+                  <div class="feature-item-desc">EfficientNet-B0, AdamW (1e-4), Cosine Annealing LR, Early Stopping (patience=3), Mixed Precision (AMP), Batch Size 32, 8 frames/video.</div>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-icon icon-wrap-warning"><i data-lucide="bar-chart-2" class="icon-sm"></i></div>
+                <div class="feature-content">
+                  <div class="feature-item-title">Evaluation Metrics</div>
+                  <div class="feature-item-desc">Frame-level: Accuracy, Precision/Recall/F1 (fake class), Macro F1, ROC-AUC. Video-level: Aggregated per-video scores with accuracy, macro F1, fake recall, ROC-AUC.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- About Page -->
+        <section class="page hidden" id="panel-about" role="tabpanel" aria-labelledby="About">
+          <header class="page-header">
+            <div class="page-title-group">
+              <h1 class="page-title">About UNMASKD</h1>
+              <p class="page-subtitle">Open research prototype for deepfake detection</p>
+            </div>
+          </header>
+
+          <div class="about-section">
+            <div class="glass-card about-card">
+              <h2 class="about-title">Mission</h2>
+              <p class="about-lead">UNMASKD is a research prototype providing transparent, accessible deepfake detection for video and audio media. We aim to democratize media authenticity verification while acknowledging the fundamental limitations of current AI detection methods.</p>
+            </div>
+
+            <div class="about-grid">
+              <div class="about-card glass-card">
+                <div class="about-icon icon-wrap-primary"><i data-lucide="shield-check" class="icon-xl"></i></div>
+                <h3 class="about-card-title">Transparent Research</div>
+                <p class="about-card-desc">All model architectures, training procedures, and evaluation methodologies are documented. We publish limitations alongside capabilities.</p>
+              </div>
+              <div class="about-card glass-card">
+                <div class="about-icon icon-wrap-purple"><i data-lucide="code" class="icon-xl"></i></div>
+                <h3 class="about-card-title">Open Source</div>
+                <p class="about-card-desc">MIT licensed. Community contributions welcome. Training pipeline reproducible via Google Colab notebooks.</p>
+              </div>
+              <div class="about-card glass-card">
+                <div class="about-icon icon-wrap-success"><i data-lucide="eye-off" class="icon-xl"></i></div>
+                <h3 class="about-card-title">Privacy First</div>
+                <p class="about-card-desc">No persistent media storage. All uploads processed in memory and temporary files cleaned automatically. No tracking or analytics.</p>
+              </div>
+              <div class="about-card glass-card">
+                <div class="about-icon icon-wrap-warning"><i data-lucide="alert-triangle" class="icon-xl"></i></div>
+                <h3 class="about-card-title">Limitations</div>
+                <p class="about-card-desc">Not forensic-grade. Vulnerable to adversarial attacks, unseen generators, compression artifacts. Results require human verification.</p>
+              </div>
+            </div>
+
+            <div class="glass-card mt-8" style="padding:var(--space-6);">
+              <h3 class="text-lg font-bold mb-4">Technical Stack</h3>
+              <div class="grid grid-auto">
+                <div class="p-4 bg-secondary rounded-lg">
+                  <h4 class="font-semibold mb-2">Backend</h4>
+                  <ul class="text-sm text-muted space-y-1">
+                    <li>FastAPI + Uvicorn (ASGI)</li>
+                    <li>PyTorch + TorchVision</li>
+                    <li>OpenCV + Librosa</li>
+                    <li>Hugging Face Transformers</li>
+                    <li>SlowAPI (rate limiting)</li>
+                  </ul>
+                </div>
+                <div class="p-4 bg-secondary rounded-lg">
+                  <h4 class="font-semibold mb-2">Frontend</h4>
+                  <ul class="text-sm text-muted space-y-1">
+                    <li>Vanilla ES Modules</li>
+                    <li>Lucide Icons</li>
+                    <li>Chart.js (metrics)</li>
+                    <li>Inter + JetBrains Mono fonts</li>
+                    <li>CSS Custom Properties</li>
+                  </ul>
+                </div>
+                <div class="p-4 bg-secondary rounded-lg">
+                  <h4 class="font-semibold mb-2">ML/AI</h4>
+                  <ul class="text-sm text-muted space-y-1">
+                    <li>EfficientNet-B0 (video)</li>
+                    <li>YuNet ONNX (face detection)</li>
+                    <li>HF Audio Classifier (audio)</li>
+                    <li>Mixed Precision Training</li>
+                    <li>Source-Disjoint Splits</li>
+                  </ul>
+                </div>
+                <div class="p-4 bg-secondary rounded-lg">
+                  <h4 class="font-semibold mb-2">Infrastructure</h4>
+                  <ul class="text-sm text-muted space-y-1">
+                    <li>Docker (multi-stage)</li>
+                    <li>Non-root user</li>
+                    <li>Health checks</li>
+                    <li>Structured JSON logging</li>
+                    <li>GitHub Actions CI</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-card mt-8" style="padding:var(--space-6);">
+              <h3 class="text-lg font-bold mb-4">Citation</h3>
+              <pre class="font-mono text-sm bg-secondary p-4 rounded-lg overflow-x-auto">@misc{unmaskd2024,
+  title={UNMASKD: Real-Time Audio and Video Deepfake Detection},
+  author={Karan Kumar},
+  year={2024},
+  howpublished={\url{https://github.com/karan124381/unmasked}},
+  note={Research prototype, not forensic-grade}
+}</pre>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Footer -->
+      <footer class="app-footer" role="contentinfo">
+        <div class="footer-content">
+          <div class="footer-brand">
+            <div class="brand-mark" style="width:28px;height:28px;"><i data-lucide="shield-check" class="icon-md"></i></div>
+            <span>UNMASKD</span>
+          </div>
+          <nav class="footer-links">
+            <a href="/privacy.html" class="footer-link">Privacy Policy</a>
+            <a href="/terms.html" class="footer-link">Terms of Service</a>
+            <a href="https://github.com/karan124381/unmasked" class="footer-link" target="_blank" rel="noopener">GitHub</a>
+            <a href="https://github.com/karan124381/unmasked/issues" class="footer-link" target="_blank" rel="noopener">Report Issue</a>
+          </nav>
+          <span class="footer-copyright">Research prototype — Not for forensic use</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Modal Template -->
+    <div class="modal-overlay hidden" id="modalOverlay" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal">
+        <div class="modal-header">
+          <h3 class="modal-title" id="modalTitle">Confirm</h3>
+          <button class="modal-close" id="modalClose" aria-label="Close"><i data-lucide="x" class="icon-sm"></i></button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" id="modalCancel">Cancel</button>
+          <button class="btn btn-primary" id="modalConfirm">Confirm</button>
         </div>
       </div>
-    </section>
+    </div>
 
-    <section class="page" id="history">
-      <div class="workspace-head">
-        <div><span class="kicker">Reports</span><h2>Detection history</h2><p>Stored locally in this browser.</p></div>
-        <button class="btn" id="clearHistory"><i data-lucide="trash-2"></i> Clear history</button>
-      </div>
-      <div class="card" id="historyContainer"></div>
-    </section>
+  </div>
 
-    <section class="page" id="technology">
-      <div class="section-heading"><span class="kicker">Technology</span><h2>Implemented components</h2><p>This page describes the project accurately. It does not imply forensic certification or guaranteed detection.</p></div>
-      <div class="tech-grid">
-        <article class="card tech-card"><i data-lucide="brain-circuit"></i><div><h3>EfficientNet-B0</h3><p>A two-class PyTorch video baseline trained on sampled Kaggle DeepFake Detection frames.</p></div></article>
-        <article class="card tech-card"><i data-lucide="scan-eye"></i><div><h3>Computer vision</h3><p>OpenCV opens video files and extracts sampled frames for model inference.</p></div></article>
-        <article class="card tech-card"><i data-lucide="audio-waveform"></i><div><h3>Audio processing</h3><p>The backend supports librosa and configured external Hugging Face audio model integration. Availability depends on the runtime model.</p></div></article>
-        <article class="card tech-card"><i data-lucide="radio"></i><div><h3>Realtime transport</h3><p>FastAPI WebSocket infrastructure receives rolling WebM windows and aggregates recent estimates.</p></div></article>
-      </div>
-      <div class="card baseline">
-        <span class="kicker">Baseline test results</span>
-        <div class="breakdown">
-          <div class="metric"><span>Accuracy</span><strong>72.34%</strong></div>
-          <div class="metric"><span>Precision (fake)</span><strong>68.19%</strong></div>
-          <div class="metric"><span>ROC-AUC</span><strong>79.63%</strong></div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="app-footer">
-    <span>UNMASKD, research prototype</span>
-    <div><a href="/privacy.html">Privacy policy</a><a href="/terms.html">Terms and conditions</a></div>
-  </footer>
-  <div class="toast" id="toast"><strong id="toastTitle"></strong><span id="toastMessage"></span></div>
+  <!-- Scripts -->
+  <script type="module" src="/static/js/app.js?v=20261130.4"></script>
 </body>
 </html>

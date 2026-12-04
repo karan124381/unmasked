@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: unmaskd
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: MAX_CONCURRENT_INFERENCE
+        value: "1"
+      - key: TORCH_NUM_THREADS
+        value: "1"
+      - key: ENABLE_AUDIO_ANALYSIS
+        value: "false"
+      - key: ALLOWED_ORIGINS
+        value: ""

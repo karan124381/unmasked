@@ -3,44 +3,316 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Live Analysis | UNMASKD</title>
+  <meta name="theme-color" content="#0B0F19">
+  <title>Live Monitor | UNMASKD</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/css/theme.css">
-  <link rel="stylesheet" href="/static/css/live.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-  <script type="module" src="/static/js/live.js"></script>
+  <link rel="stylesheet" href="/static/css/theme.css?v=20261130.5">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261130.4">
+  <link rel="stylesheet" href="/static/css/live.css?v=20261130.4">
+  <link rel="stylesheet" href="/static/css/polish.css?v=20261130.5">
+  <link rel="stylesheet" href="/static/css/live-editorial.css?v=20261202.1">
+  <style>
+    /* Live-specific additions */
+    .live-fullscreen { position: fixed; inset: 0; z-index: 9999; background: var(--bg-primary); }
+    .detection-box { position: absolute; border: 2px solid var(--accent-cyan); border-radius: 4px; box-shadow: 0 0 12px var(--accent-cyan-glow); pointer-events: none; }
+    .detection-box.high-risk { border-color: var(--danger); box-shadow: 0 0 12px var(--danger-glow); }
+    .detection-label { position: absolute; top: -20px; left: 0; font-size: 0.65rem; font-weight: 600; padding: 2px 6px; border-radius: var(--radius-sm); background: var(--accent-cyan); color: var(--text-on-accent); white-space: nowrap; }
+    .detection-box.high-risk .detection-label { background: var(--danger); }
+  </style>
 </head>
 <body>
-  <header class="app-header">
-    <a class="brand" href="/"><span class="brand-mark"><i data-lucide="scan-eye"></i></span><span>UNMASKD</span></a>
-    <a class="btn" href="/"><i data-lucide="arrow-left"></i> Back</a>
-  </header>
-  <main class="shell">
-    <div class="heading">
-      <div>
-        <span class="kicker">Realtime workspace</span>
-        <h1>Live media analysis</h1>
-        <p>3-second rolling camera or screen capture windows</p>
+  <div id="jsErrorBanner" class="js-error-banner" role="alert" hidden></div>
+  <script>
+    // Error shim: surfaces module load/runtime failures that would otherwise be silent.
+    (function () {
+      function show(message) {
+        var el = document.getElementById('jsErrorBanner');
+        if (!el) return;
+        el.textContent = 'JavaScript error: ' + message;
+        el.hidden = false;
+      }
+      window.addEventListener('error', function (e) {
+        show((e.message || 'resource failed') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        show(String((e.reason && (e.reason.stack || e.reason.message)) || e.reason));
+      });
+    })();
+  </script>
+  <div class="app">
+    <header class="app-header" role="banner">
+      <div class="header-left">
+        <a href="/" class="brand" aria-label="Back to Dashboard">
+          <div class="brand-mark" aria-hidden="true"><i data-lucide="shield-check" class="icon-lg"></i></div>
+          <span class="brand-text">UNMASKD</span>
+          <span class="brand-tagline">Live desk</span>
+        </a>
+      </div>
+      <div class="header-center">
+        <h1 style="font-size:1rem;font-weight:600;">Live Deepfake Monitor</h1>
+      </div>
+      <div class="header-right">
+        <div class="flex items-center gap-3">
+          <span class="badge badge-muted" id="connectionStatus">Disconnected</span>
+          <a href="/" class="btn btn-ghost btn-sm"><i data-lucide="arrow-left" class="icon-sm"></i> Evidence desk</a>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-main">
+      <aside class="app-sidebar" role="navigation" aria-label="Live monitor controls">
+        <div class="sidebar-header">
+          <span class="sidebar-title">Live Controls</span>
+        </div>
+        <nav class="sidebar-nav">
+          <div class="sidebar-section">
+            <span class="sidebar-section-title">Input Sources</span>
+            <button class="sidebar-item" id="sidebarCamera"><i data-lucide="video" class="sidebar-item-icon"></i><span class="sidebar-item-label">Camera</span></button>
+            <button class="sidebar-item" id="sidebarScreen"><i data-lucide="monitor" class="sidebar-item-icon"></i><span class="sidebar-item-label">Screen Share</span></button>
+            <button class="sidebar-item" id="sidebarMic"><i data-lucide="mic" class="sidebar-item-icon"></i><span class="sidebar-item-label">Microphone</span></button>
+          </div>
+          <div class="sidebar-section">
+            <span class="sidebar-section-title">Session</span>
+            <button class="sidebar-item" id="sidebarStart"><i data-lucide="play" class="sidebar-item-icon"></i><span class="sidebar-item-label">Start Session</span></button>
+            <button class="sidebar-item" id="sidebarStop" disabled><i data-lucide="square" class="sidebar-item-icon"></i><span class="sidebar-item-label">Stop Session</span></button>
+            <button class="sidebar-item" id="sidebarReport"><i data-lucide="download" class="sidebar-item-icon"></i><span class="sidebar-item-label">Download Report</span></button>
+          </div>
+          <div class="sidebar-section">
+            <span class="sidebar-section-title">Settings</span>
+            <label class="sidebar-item flex items-center justify-between cursor-pointer" style="padding:0;">
+              <span class="sidebar-item-label text-sm">Audio Analysis</span>
+              <input type="checkbox" id="toggleAudioAnalysis" class="sr-only" checked>
+              <div class="relative w-10 h-5 bg-tertiary rounded-full after:absolute after:top-[2px] after:left-[2px] after:w-5 after:h-5 after:bg-white after:rounded-full after:transition-all peer-checked:bg-accent-cyan peer-checked:after:translate-x-5" role="switch" aria-checked="true"></div>
+            </label>
+            <label class="sidebar-item flex items-center justify-between cursor-pointer" style="padding:0;">
+              <span class="sidebar-item-label text-sm">Face Boxes</span>
+              <input type="checkbox" id="toggleFaceBoxes" class="sr-only" checked>
+              <div class="relative w-10 h-5 bg-tertiary rounded-full after:absolute after:top-[2px] after:left-[2px] after:w-5 after:h-5 after:bg-white after:rounded-full after:transition-all peer-checked:bg-accent-cyan peer-checked:after:translate-x-5" role="switch" aria-checked="true"></div>
+            </label>
+            <label class="sidebar-item flex items-center justify-between cursor-pointer" style="padding:0;">
+              <span class="sidebar-item-label text-sm">Alerts</span>
+              <input type="checkbox" id="toggleAlerts" class="sr-only" checked>
+              <div class="relative w-10 h-5 bg-tertiary rounded-full after:absolute after:top-[2px] after:left-[2px] after:w-5 after:h-5 after:bg-white after:rounded-full after:transition-all peer-checked:bg-accent-cyan peer-checked:after:translate-x-5" role="switch" aria-checked="true"></div>
+            </label>
+          </div>
+        </nav>
+        <div class="sidebar-footer">
+          <div class="glass-card p-3">
+            <div class="flex items-center gap-2 mb-2">
+              <div class="icon-wrap-sm icon-wrap-info"><i data-lucide="info" class="icon-xs"></i></div>
+              <span class="font-semibold text-xs">Session Info</span>
+            </div>
+            <div class="text-xs text-muted space-y-1">
+              <div class="flex justify-between"><span>Windows Analyzed</span><span id="sidebarWindows" class="font-mono">0</span></div>
+              <div class="flex justify-between"><span>Alerts Triggered</span><span id="sidebarAlerts" class="font-mono text-danger">0</span></div>
+              <div class="flex justify-between"><span>Avg Video Score</span><span id="sidebarAvgVideo" class="font-mono">--</span></div>
+              <div class="flex justify-between"><span>Avg Audio Score</span><span id="sidebarAvgAudio" class="font-mono">--</span></div>
+              <div class="flex justify-between"><span>Session Duration</span><span id="sidebarDuration" class="font-mono">0:00</span></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="sidebar-overlay" aria-hidden="true"></div>
+
+      <main class="app-content">
+        <header class="page-header">
+          <div class="page-title-group">
+            <h1 class="page-title">Live Monitor</h1>
+            <p class="page-subtitle" id="pageSubtitle">Choose an input to begin a live review. Results are model signals, not proof.</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-primary" id="headerStartBtn"><i data-lucide="play" class="icon-sm"></i> Start Session</button>
+            <button class="btn btn-danger" id="headerStopBtn" disabled><i data-lucide="square" class="icon-sm"></i> Stop</button>
+          </div>
+        </header>
+
+        <div class="grid grid-2">
+          <!-- Video Feed -->
+          <div class="glass-card" style="padding:0;">
+            <div class="card-header">
+              <h3 class="card-title">Video Feed</h3>
+              <div class="flex items-center gap-2">
+                <span class="badge" id="videoFeedStatus">Waiting</span>
+                <span class="badge badge-primary" id="videoWindowCount">Window: 0</span>
+              </div>
+            </div>
+            <div class="card-body p-0">
+              <div class="video-feed" id="videoFeed">
+                <video id="videoMedia" autoplay muted playsinline></video>
+                <div class="detection-overlay" id="videoDetections"></div>
+                <div class="video-overlay" id="videoOverlay">
+                  <div class="text-center">
+                    <i data-lucide="video-off" class="icon-xl" style="opacity:0.3;"></i>
+                    <p class="mt-2">Select Camera or Screen Share to begin</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="card-footer flex gap-2">
+              <button class="btn btn-primary flex-1" id="btnCamera"><i data-lucide="video" class="icon-sm"></i> Camera</button>
+              <button class="btn btn-secondary flex-1" id="btnScreen"><i data-lucide="monitor" class="icon-sm"></i> Screen</button>
+              <button class="btn btn-danger flex-1" id="btnStopVideo" disabled><i data-lucide="square" class="icon-sm"></i> Stop Video</button>
+            </div>
+          </div>
+
+          <!-- Audio Feed -->
+          <div class="glass-card" style="padding:0;">
+            <div class="card-header">
+              <h3 class="card-title">Audio Monitor</h3>
+              <div class="flex items-center gap-2">
+                <span class="badge" id="audioFeedStatus">Waiting</span>
+                <span class="badge badge-purple" id="audioWindowCount">Window: 0</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="text-center p-6">
+                <div class="icon-wrap icon-wrap-purple mx-auto mb-4"><i data-lucide="mic" class="icon-xl"></i></div>
+                <h4 class="mb-2">Microphone Analysis</h4>
+                <p class="text-muted mb-4">Real-time voice activity detection and deepfake scoring</p>
+                <div class="flex justify-center gap-2 mb-4">
+                  <button class="btn btn-primary" id="btnMic"><i data-lucide="mic" class="icon-sm"></i> Start Microphone</button>
+                  <button class="btn btn-danger" id="btnStopMic" disabled><i data-lucide="mic-off" class="icon-sm"></i> Stop</button>
+                </div>
+                <div class="mb-4">
+                  <div class="progress" style="height:16px;">
+                    <div class="progress-bar" id="audioLevelBar" style="width:0%; background:linear-gradient(90deg,var(--success),var(--warning),var(--danger))"></div>
+                  </div>
+                  <div class="flex justify-between text-xs text-muted mt-1">
+                    <span>Silence</span>
+                    <span id="audioLevelText">— dBFS</span>
+                    <span>Clipping</span>
+                  </div>
+                </div>
+                  <p class="live-meter-note">This is a digital level meter. Values below 0 dBFS are normal; it is not a calibrated room-volume reading.</p>
+                <div class="detail-grid">
+                  <div class="detail-item">
+                    <div class="detail-value" id="audioVAD">0%</div>
+                    <div class="detail-label">Voice Activity</div>
+                  </div>
+                  <div class="detail-item">
+                    <div class="detail-value" id="audioRMS">— dBFS</div>
+                    <div class="detail-label" title="Digital input level relative to full scale. Negative dBFS values are expected.">Input dBFS</div>
+                  </div>
+                  <div class="detail-item">
+                    <div class="detail-value" id="audioScoreLive">--</div>
+                    <div class="detail-label">Deepfake Score</div>
+                  </div>
+                  <div class="detail-item">
+                    <div class="detail-value" id="audioConfidenceLive">--</div>
+                    <div class="detail-label">Confidence</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="card-footer flex gap-2">
+              <button class="btn btn-primary flex-1" id="btnStartAudio"><i data-lucide="mic" class="icon-sm"></i> Start Audio</button>
+              <button class="btn btn-danger flex-1" id="btnStopAudio" disabled><i data-lucide="mic-off" class="icon-sm"></i> Stop Audio</button>
+            </div>
+          </div>
+
+          <!-- Combined Results -->
+          <div class="glass-card" style="padding:0; grid-column:span 2;">
+            <div class="card-header">
+              <h3 class="card-title">Real-time Detection Scores</h3>
+              <div class="flex items-center gap-3">
+                <span class="badge badge-primary" id="combinedWindowCount">Window: 0</span>
+                <span class="badge badge-danger hidden" id="alertBadge"><i data-lucide="alert-triangle" class="icon-xs"></i> High Risk Alert</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <p class="live-result-note hidden" id="liveResultNote" role="status" aria-live="polite"></p>
+              <div class="dual-score">
+                <div class="score-panel">
+                  <div class="score-panel-label">Video Score</div>
+                  <div class="score-panel-value" id="scoreVideo">--</div>
+                  <div class="score-panel-bar"><div class="score-panel-fill" id="fillVideo" style="width:0%; background:linear-gradient(90deg,var(--accent-cyan),var(--accent-purple))"></div></div>
+                </div>
+                <div class="score-panel">
+                  <div class="score-panel-label">Audio Score</div>
+                  <div class="score-panel-value" id="scoreAudio">--</div>
+                  <div class="score-panel-bar"><div class="score-panel-fill" id="fillAudio" style="width:0%; background:linear-gradient(90deg,var(--accent-purple),var(--accent-cyan))"></div></div>
+                </div>
+                <div class="score-panel">
+                  <div class="score-panel-label">Combined</div>
+                  <div class="score-panel-value text-danger" id="scoreCombined">--</div>
+                  <div class="score-panel-bar"><div class="score-panel-fill" id="fillCombined" style="width:0%; background:linear-gradient(90deg,var(--danger),#ff6b7a)"></div></div>
+                </div>
+                <div class="score-panel">
+                  <div class="score-panel-label">Session Avg</div>
+                  <div class="score-panel-value" id="scoreSessionAvg">--</div>
+                  <div class="score-panel-bar"><div class="score-panel-fill" id="fillSessionAvg" style="width:0%"></div></div>
+                </div>
+              </div>
+
+              <div class="mt-5">
+                <div class="flex items-center justify-between mb-3">
+                  <h4 class="font-semibold">Detection Timeline</h4>
+                  <button class="btn btn-ghost btn-sm" id="btnClearTimeline"><i data-lucide="trash-2" class="icon-xs"></i> Clear</button>
+                </div>
+                <div class="timeline" id="detectionTimeline" style="max-height:300px; overflow-y:auto;"></div>
+              </div>
+
+              <div class="card-footer flex justify-end gap-3">
+                <button class="btn btn-secondary" id="btnDownloadSession"><i data-lucide="download" class="icon-sm"></i> Download Report</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Session Summary -->
+          <div class="glass-card hidden" style="padding:0; grid-column:span 2;" id="sessionSummaryCard">
+            <div class="card-header">
+              <h3 class="card-title">Session Summary</h3>
+              <button class="btn btn-ghost btn-sm" id="btnNewSession"><i data-lucide="rotate-ccw" class="icon-sm"></i> New Session</button>
+            </div>
+            <div class="card-body">
+              <div class="session-summary" id="sessionSummaryGrid"></div>
+              <div class="mt-5">
+                <h4 class="font-semibold mb-3">Complete Timeline</h4>
+                <div class="timeline" id="sessionFullTimeline"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer class="app-footer">
+        <div class="footer-content">
+          <div class="footer-brand">
+            <div class="brand-mark" style="width:28px;height:28px;"><i data-lucide="shield-check" class="icon-md"></i></div>
+            <span>UNMASKD Live</span>
+          </div>
+          <nav class="footer-links">
+            <a href="/" class="footer-link">Evidence desk</a>
+            <a href="/privacy.html" class="footer-link">Privacy</a>
+            <a href="/terms.html" class="footer-link">Terms</a>
+          </nav>
+          <span class="footer-copyright">Real-time research prototype</span>
+        </div>
+      </footer>
+    </div>
+
+    <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+    <div class="modal-overlay hidden" id="modalOverlay" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal">
+        <div class="modal-header">
+          <h3 class="modal-title" id="modalTitle">Confirm</h3>
+          <button class="modal-close" id="modalClose" aria-label="Close"><i data-lucide="x" class="icon-sm"></i></button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" id="modalCancel">Cancel</button>
+          <button class="btn btn-primary" id="modalConfirm">Confirm</button>
+        </div>
       </div>
     </div>
-    <div class="controls">
-      <button id="camera" class="btn primary"><i data-lucide="video"></i> Start camera and microphone</button>
-      <button id="screen" class="btn"><i data-lucide="monitor-up"></i> Analyze shared screen</button>
-      <button id="stop" class="btn"><i data-lucide="square"></i> Stop</button>
-    </div>
-    <div class="grid">
-      <div class="card">
-        <video id="preview" class="video" autoplay muted playsinline></video>
-        <div id="status" class="status">Idle</div>
-      </div>
-      <div class="card">
-        <span class="kicker">Current assessment</span>
-        <div id="verdict" class="verdict">Waiting</div>
-        <div id="scoreText" class="small">No analysis yet</div>
-        <div class="meter"><i id="scoreBar"></i></div>
-        <p class="small">The browser sends short WebM windows to the configured UNMASKD API. This is a research estimate, not proof of authenticity.</p>
-      </div>
-    </div>
-  </main>
+  </div>
+
+  <script type="module" src="/static/js/live.js?v=20261204.1"></script>
 </body>
 </html>
