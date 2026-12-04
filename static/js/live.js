@@ -442,7 +442,9 @@ function handleResult(msg) {
   const resultNote = $('#liveResultNote');
   const noteParts = [];
   if (msg.video_error) noteParts.push('Video sample received, but the video model could not analyze it.');
-  if (msg.audio_error) noteParts.push('Audio sample received, but the audio model could not analyze it. Check the backend audio and FFmpeg setup.');
+  if (msg.audio_error) noteParts.push(msg.audio_error === 'Audio scoring is disabled on this host'
+    ? 'Audio scoring is unavailable on this hosting plan.'
+    : 'Audio analysis was unavailable for this sample.');
   if (video_score == null && audio_score == null && !noteParts.length) noteParts.push('This window produced no model scores. Check that a compatible model is available on the server.');
   resultNote.textContent = noteParts.join(' ');
   resultNote.classList.toggle('hidden', noteParts.length === 0);

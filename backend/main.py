@@ -666,24 +666,25 @@ def _run_media_analysis(src: str, td: str, is_video: bool):
     """Blocking inference. Executed in a worker thread so the event loop stays responsive."""
     video_result = audio_result = None
     errors = []
-    try:
-        if is_video:
+    if is_video:
+        try:
             video_result = analyze_video(src)
-            if ENABLE_AUDIO_ANALYSIS:
+        except Exception:
+            logger.exception("Video analysis failed")
+            errors.append("Video analysis unavailable for this file.")
+
+    if ENABLE_AUDIO_ANALYSIS:
+        try:
+            audio_path = src
+            if is_video:
                 audio_path = os.path.join(td, "audio.wav")
-                try:
-                    run_ffmpeg_extract_audio(src, audio_path)
-                    audio_result = analyze_audio(audio_path)
-                except Exception:
-                    logger.exception("Audio analysis failed")
-                    errors.append("Audio analysis unavailable for this file.")
-            else:
-                errors.append("Audio analysis is disabled on this low-memory hosting plan; video analysis is still available.")
-        else:
-            audio_result = analyze_audio(src)
-    except Exception:
-        logger.exception("Media analysis failed")
-        errors.append("Analysis failed. Check that the file is a valid, decodable media file.")
+                run_ffmpeg_extract_audio(src, audio_path)
+            audio_result = analyze_audio(audio_path)
+        except Exception:
+            logger.exception("Audio analysis failed")
+            errors.append("Audio analysis unavailable for this file.")
+    else:
+        errors.append("Audio analysis is disabled on this hosting plan.")
     return video_result, audio_result, errors
 
 
