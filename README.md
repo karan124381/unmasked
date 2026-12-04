@@ -35,3 +35,7 @@ Do not launch publicly until all items are complete:
 - Add automated tests for upload, inference, report, privacy, and terms routes
 - Configure production CORS restrictions and upload limits
 - Verify FFmpeg installation and audio extraction in the deployment environment
+
+## Contributors
+
+- [**vedanshij310**](https://github.com/vedanshij310)
