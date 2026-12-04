@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/static/css/app.css?v=20261130.4">
   <link rel="stylesheet" href="/static/css/live.css?v=20261130.4">
   <link rel="stylesheet" href="/static/css/polish.css?v=20261130.5">
-  <link rel="stylesheet" href="/static/css/live-editorial.css?v=20261202.1">
+  <link rel="stylesheet" href="/static/css/live-editorial.css?v=20261204.4">
   <style>
     /* Live-specific additions */
     .live-fullscreen { position: fixed; inset: 0; z-index: 9999; background: var(--bg-primary); }
@@ -239,7 +239,13 @@
                 </div>
                 <div class="score-panel">
                   <div class="score-panel-label">Combined</div>
-                  <div class="score-panel-value text-danger" id="scoreCombined">--</div>
+                  <div class="signal-indicator" id="liveSignal" data-signal="none">
+                    <span class="signal-low" aria-hidden="true"></span>
+                    <span class="signal-uncertain" aria-hidden="true"></span>
+                    <span class="signal-high" aria-hidden="true"></span>
+                    <strong id="liveSignalLabel">Waiting for a score</strong>
+                  </div>
+                  <div class="detail-label">Combined model score <span id="scoreCombined">--</span></div>
                   <div class="score-panel-bar"><div class="score-panel-fill" id="fillCombined" style="width:0%; background:linear-gradient(90deg,var(--danger),#ff6b7a)"></div></div>
                 </div>
                 <div class="score-panel">
@@ -313,6 +319,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/js/live.js?v=20261204.1"></script>
+  <script type="module" src="/static/js/live.js?v=20261204.5"></script>
 </body>
 </html>

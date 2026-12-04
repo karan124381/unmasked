@@ -74,6 +74,7 @@ class LiveSession:
     windows: List[LiveWindow] = field(default_factory=list)
     video_scores: Deque[float] = field(default_factory=lambda: deque(maxlen=20))
     audio_scores: Deque[float] = field(default_factory=lambda: deque(maxlen=20))
+    combined_scores: Deque[float] = field(default_factory=lambda: deque(maxlen=20))
     alerts: List[dict] = field(default_factory=list)
     total_windows: int = 0
     total_alerts: int = 0
@@ -85,6 +86,8 @@ class LiveSession:
             self.video_scores.append(float(window.video_result["fake_probability"]))
         if window.audio_result and window.audio_result.get("fake_probability") is not None:
             self.audio_scores.append(float(window.audio_result["fake_probability"]))
+        if window.combined_score is not None:
+            self.combined_scores.append(window.combined_score)
         if window.alert:
             self.total_alerts += 1
             self.alerts.append({
@@ -97,10 +100,7 @@ class LiveSession:
     def summary(self) -> dict:
         video_avg = float(np.mean(self.video_scores)) if self.video_scores else None
         audio_avg = float(np.mean(self.audio_scores)) if self.audio_scores else None
-        if video_avg is not None and audio_avg is not None:
-            combined_avg = (video_avg + audio_avg) / 2.0
-        else:
-            combined_avg = video_avg if video_avg is not None else audio_avg
+        combined_avg = float(np.mean(self.combined_scores)) if self.combined_scores else None
 
         return {
             "session_duration": round(time.time() - self.start_time, 1),
@@ -157,10 +157,17 @@ async def _process_window(
                 video_score = window.video_result.get("fake_probability") if window.video_result else None
                 audio_score = window.audio_result.get("fake_probability") if window.audio_result else None
 
-                if video_score is not None and audio_score is not None:
-                    window.combined_score = (video_score + audio_score) / 2.0
+                # A single noisy window should not determine the combined score.
+                recent = [item.audio_result.get("fake_probability") if item.audio_result else None
+                          for item in session.windows[-2:]]
+                audio_for_combined = None
+                if audio_score is not None and len(recent) == 2 and None not in recent:
+                    audio_for_combined = float(np.median([*recent, audio_score]))
+
+                if video_score is not None and audio_for_combined is not None:
+                    window.combined_score = (video_score + audio_for_combined) / 2.0
                 else:
-                    window.combined_score = video_score if video_score is not None else audio_score
+                    window.combined_score = video_score if video_score is not None else audio_for_combined
 
                 if window.combined_score is not None and window.combined_score >= session.alert_threshold:
                     window.alert = True

@@ -130,3 +130,28 @@ body,.app { background:var(--bg-primary); color:var(--text-primary); }
 :focus-visible { outline:2px solid var(--accent-cyan)!important;outline-offset:3px; }
 @media(hover:hover) and (prefers-reduced-motion:no-preference){.glass-card{transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease}.glass-card:hover{transform:translateY(-2px);border-color:var(--border-glow)!important;box-shadow:inset 0 1px 0 rgba(46,42,37,.06),var(--shadow-md)!important}}
 @media(prefers-reduced-motion:reduce){.btn,.sidebar-item,.glass-card{transition:none!important;transform:none!important}}
+
+.signal-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.signal-indicator > span[aria-hidden], .report .signal-indicator > span {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 50%;
+  background: #d5cfc4;
+}
+.signal-indicator[data-signal="low"] .signal-low { background: #287450; }
+.signal-indicator[data-signal="uncertain"] .signal-uncertain { background: #ad7000; }
+.signal-indicator[data-signal="high"] .signal-high { background: #ac3833; }
+
+#liveSignal { margin: 15px 0 8px; flex-wrap: wrap; }
+#liveSignalLabel { font-size: 16px; }
+#fillCombined { background: transparent !important; }
+.score-panel:has(#liveSignal[data-signal="low"]) #fillCombined { background: #287450 !important; }
+.score-panel:has(#liveSignal[data-signal="uncertain"]) #fillCombined { background: #ad7000 !important; }
+.score-panel:has(#liveSignal[data-signal="high"]) #fillCombined { background: #ac3833 !important; }

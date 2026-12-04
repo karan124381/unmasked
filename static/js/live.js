@@ -439,12 +439,21 @@ function handleWSMessage(msg) {
 
 function handleResult(msg) {
   const { window: windowNum, video_score, audio_score, combined_score, alert, face_detected, confidence } = msg;
+  const signal = !Number.isFinite(combined_score) ? 'none'
+    : combined_score >= 0.75 ? 'high'
+    : combined_score >= 0.45 ? 'uncertain' : 'low';
+  $('#liveSignal').dataset.signal = signal;
+  $('#liveSignalLabel').textContent = {
+    none: 'No score available', low: 'Low signal',
+    uncertain: 'Inconclusive', high: 'High signal'
+  }[signal];
   const resultNote = $('#liveResultNote');
   const noteParts = [];
   if (msg.video_error) noteParts.push('Video sample received, but the video model could not analyze it.');
   if (msg.audio_error) noteParts.push(msg.audio_error === 'Audio scoring is disabled on this host'
     ? 'Audio scoring is unavailable on this hosting plan.'
-    : 'Audio analysis was unavailable for this sample.');
+    : msg.audio_error);
+  if (audio_score != null) noteParts.push('Audio score is for this sample. The combined score uses the median of three consecutive audio samples when available.');
   if (video_score == null && audio_score == null && !noteParts.length) noteParts.push('This window produced no model scores. Check that a compatible model is available on the server.');
   resultNote.textContent = noteParts.join(' ');
   resultNote.classList.toggle('hidden', noteParts.length === 0);
@@ -479,6 +488,9 @@ function handleResult(msg) {
     const avg = state.sessionData.combinedScores.reduce((a, b) => a + b, 0) / state.sessionData.combinedScores.length;
     $('#scoreSessionAvg').textContent = formatPercent(avg);
     $('#fillSessionAvg').style.width = `${avg * 100}%`;
+  } else {
+    $('#scoreCombined').textContent = '--';
+    $('#fillCombined').style.width = '0%';
   }
 
   // Keep the audio monitor tied to the audio model, never the combined/video score.
@@ -681,6 +693,10 @@ function stopSession() {
 }
 
 function newSession() {
+  $('#liveSignal').dataset.signal = 'none';
+  $('#liveSignalLabel').textContent = 'Waiting for a score';
+  $('#scoreCombined').textContent = '--';
+  $('#fillCombined').style.width = '0%';
   $('#sessionSummaryCard').classList.add('hidden');
   state.sessionData = { windows: [], videoScores: [], audioScores: [], combinedScores: [], alerts: [] };
   updateUI('connected');

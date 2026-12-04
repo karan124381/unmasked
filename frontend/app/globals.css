@@ -31,3 +31,21 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:20px;pa
 .frame-analysis-track i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--accent-cyan),var(--gold));box-shadow:0 0 12px rgba(153,121,76,.28)}
 .frame-analysis>p{margin:14px 0 0}
 @media(max-width:640px){.report-grid{grid-template-columns:1fr;gap:22px}.report aside{border-left:0;border-top:1px solid var(--line);padding:18px 0 0}.frame-analysis{padding:16px 13px}.frame-analysis-row{grid-template-columns:68px 40px minmax(24px,1fr) 36px;gap:8px;font-size:8px}}
+
+.signal-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.signal-indicator > span[aria-hidden], .report .signal-indicator > span {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 50%;
+  background: #d5cfc4;
+}
+.signal-indicator[data-signal="low"] .signal-low { background: #287450; }
+.signal-indicator[data-signal="uncertain"] .signal-uncertain { background: #ad7000; }
+.signal-indicator[data-signal="high"] .signal-high { background: #ac3833; }
